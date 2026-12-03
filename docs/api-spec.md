@@ -1,7 +1,7 @@
 # ReadPalette REST API 명세 (MVP)
 
 - 작성일: 2026-12-03
-- 버전: v0.1 설계안 (FE 합의 및 구현 전)
+- 버전: v0.2 검토용 (기존 v0.1 계약 유지, §11 확장안은 FE 합의 후 적용)
 - Base URL: `http://localhost:8000/api/v1`
 - Swagger: `http://localhost:8000/docs`
 - JSON: snake_case, UTF-8
@@ -261,4 +261,129 @@ Request: `{"tag_ids":[1,2]}`
 - YES24 FAQ: https://developers.yes24.com/support/faq
 - YES24 개발자 문서: https://developers.yes24.com/docs
 - 외부 API 키는 서버 전용. CORS는 로컬 FE origin `http://localhost:3000` 및 배포 FE origin을 환경변수로 허용한다.
-- 본 API는 설계안이며 현재 구현된 엔드포인트가 아님. 실제 호출 제한, 베스트셀러 파라미터, 인증 및 소유권, DB 마이그레이션은 각 구현 Issue에서 테스트한다.
+- §2의 22개 API는 전체 계획이며 현재 develop에는 회원가입/로그인/내 정보, 도서 검색·상세·카테고리·베스트셀러, 서재 등록·목록·상세가 구현됨(10개). PATCH/DELETE는 #12 로컬 완료 보고, 원격 신규 커밋 미확인. 나머지는 계획. 실제 구현 및 통합 검증은 각 Issue에서 확인한다.
+
+
+## 11. v0.2 FE v3 대응 확장 계약 제안 (합의 대기)
+
+기준: [FE PR #20](https://github.com/mxxxdxxx/ReadPalette-FE/pull/20), develop 병합 b6c1aaf9. 실제 Next.js 및 BE 연동은 미구현. 아래 계약은 §1~10에 대한 추가/확장 제안이며 합의 전 기존 계약과 구현을 변경하지 않는다. 모든 신규 endpoint는 JWT 인증 필수. JSON 예시는 가상 데이터. 시간은 UTC ISO 8601, 날짜·연도 집계 기준은 Asia/Seoul. 신규 테이블과 제약은 [ERD §8](./erd.md) 참고.
+
+### 11.1 신규 endpoint (9개 제안)
+
+| Method | Path | 성공 | Issue |
+|---|---|---|---|
+| GET | /goals/yearly?year=2026 | 200 | #23 |
+| PUT | /goals/yearly/{year} | 200 | #23 |
+| POST | /library/{id}/sessions | 201 / 200(재시도) | #24 |
+| GET | /statistics/activity | 200 | #25 |
+| GET | /statistics/summary | 200 | #16 |
+| GET | /library/{id}/notes | 200 | #22 |
+| POST | /library/{id}/notes | 201 | #22 |
+| PATCH | /library/{id}/notes/{note_id} | 200 | #22 |
+| DELETE | /library/{id}/notes/{note_id} | 204 | #22 |
+
+기존 22개 + 신규 9개 = 31개 계획(합의 전 확정 아님). 검색 장르 필터 및 신상품 별도 endpoint는 지원 범위 확인 전 추가하지 않는다.
+
+### 11.2 연간 독서 목표 / 올해의 책장 (#23)
+
+GET /goals/yearly?year=2026 (year 생략 시 현재 KST 연도, 범위 1900~9998).
+
+200 예시:
+```json
+{"year":2026,"target_count":12,"completed_count":5,"achievement_percent":41.7}
+```
+- 미설정 시 target_count=null, achievement_percent=null. 완료 수는 기존 yearly 통계와 동일한 현재 COMPLETED 기준.
+- PUT /goals/yearly/{year} 요청: {"target_count":12}. 엄격한 정수 1~365, 경로 연도 범위 동일, upsert, 응답은 위 Goal 형식. 200, 422.
+- 목표 초과 시 achievement_percent는 100 초과 가능. 책장 칸 채움은 FE가 목표/완독 수를 이용하여 구성한다.
+- 올해 완독 도서 목록은 GET /library?status=COMPLETED&finished_year=2026&sort=finished_desc&page=1&page_size=50로 별도 페이지네이션 조회. 기존 목록에 finished_year(1900~9998), finished_month(1~12, year 필수) 선택 필터를 추가 제안. 필터 사용 시 COMPLETED인 행만 반환, 다른 status를 명시하면 422. KST 기간 반개구간을 UTC로 변환. FE는 필요한 페이지를 추가 조회하고 책장 순서를 finished_at 오름차순으로 표시. book=null일 때 제목 없이 안전하게 표시.
+
+### 11.3 독서 진행률과 일일 기록 (#13/#24)
+
+기존 PATCH /library/{id}/progress {"current_page":120}는 절대 페이지 정정 API. READING 전용. 전체 페이지 도달 시 자동 완독하지 않고, 활동 이벤트도 생성하지 않는다. 정수 0~4294967295, 알려진 전체 페이지 이하, 외부 조회 실패 503. 상태 위반 400, 유효하지 않은 페이지 422, 소유권 404.
+
+POST /library/{id}/sessions 요청:
+```json
+{"request_id":"df0a48b2-c2fb-46c7-8891-6d4149916efe","pages_read":30}
+```
+201 예시:
+```json
+{"id":15,"library_item_id":1,"request_id":"df0a48b2-c2fb-46c7-8891-6d4149916efe","reading_date":"2026-12-03","pages_read":30,"current_page_after":150,"created_at":"2026-12-03T07:00:00Z"}
+```
+- request_id는 FE가 독서 기록 제출마다 생성하는 UUID. 같은 요청 재시도에는 동일 UUID 사용. pages_read 엄격한 정수 1~2000. 날짜 직접 입력 없음; 서버가 KST 날짜 지정.
+- READING 상태 전용. 상태 오류 400, 타인/없는 기록 404, 동일 UUID 다른 서재/증가량 409, 잘못된 형식 또는 전체 페이지/DB 상한 초과 422, 외부 조회 실패 503.
+- 동일 요청 재시도는 200 및 최초 Session 응답, 추가 페이지 증가 없음. UUID 중복 확인/페이지 증가/세션 저장을 원자적으로 처리. FE는 성공 응답 후 GET /library/{id}와 activity/summary를 갱신한다. 타 사용자의 UUID와는 독립.
+- 추천안: 정확히 마지막 페이지에 도달해도 자동 완독하지 않음. 시안의 자동 완독·초과 절삭은 적용하지 않고 명시적 완독 버튼 제공. 별도 합의가 필요한 부분.
+- 절대 페이지 정정/수동 완독/상태 초기화는 일일 기록에 포함되지 않는다. 과거 세션 정정·삭제 및 독서 시간은 후순위. 서재 삭제 시 세션도 삭제되어 통계 변경 가능.
+
+### 11.4 활동 통계 / 홈 요약 (#16/#25)
+
+GET /statistics/activity (기준 KST 오늘, 고정 최근 14일)
+```json
+{"timezone":"Asia/Seoul","as_of":"2026-12-03","today_pages":30,"today_logged":true,"total_pages_read":180,"streak":2,"longest_streak":3,"pages_last_14":[{"date":"2026-11-20","pages":0},{"date":"2026-12-03","pages":30}]}
+```
+예시 배열은 일부만 표시; 실제 14개 날짜(오름차순, 빈 날 0). 최근 7일은 마지막 7개 사용. streak는 오늘 기록 없으면 어제까지 이어진 날짜, 어제도 없으면 0; longest_streak는 전체 활동 최대 연속일. total_pages_read는 세션 합계이며 current_page 합계가 아니다. 기록 없으면 모두 0, today_logged=false. 실제 독서량 및 달력은 #24 세션 구현 후 제공. 날짜별 전체 캘린더 조회는 후순위.
+
+GET /statistics/summary
+```json
+{"status_counts":{"WANT_TO_READ":3,"READING":2,"COMPLETED":5},"rated_count":4,"avg_rating":4.25}
+```
+- 현재 서재 전체 기준 상태별 권수, 별점 있는 기록 수와 평균(소수점 2자리; 없으면 null). 취향 분석 rated_count(완독 기준)와 다름. 외부 도서 조회 없이 계산.
+- 홈의 읽는 중 도서는 GET /library?status=READING, 연간 완독 권수는 GET /statistics/yearly, 목표는 GET /goals/yearly, 추천은 GET /recommendations 사용. 부분 실패 시 해당 섹션만 안내; 시안처럼 모든 호출을 하나의 성공 조건으로 묶지 않음.
+- 기존 월별/연간 통계 응답 형식은 유지.
+
+### 11.5 인상 깊은 문장 / 메모 (#22)
+
+GET /library/{id}/notes?page=1&page_size=20 → 기존 목록 응답(items=Note[], 정렬 created_at DESC,id DESC).
+
+POST /library/{id}/notes
+```json
+{"text":"기억하고 싶은 문장","page":120}
+```
+201 Note:
+```json
+{"id":7,"library_item_id":1,"text":"기억하고 싶은 문장","page":120,"created_at":"2026-12-03T07:00:00Z","updated_at":"2026-12-03T07:00:00Z"}
+```
+- text trim 후 1~1000자, page 생략/null 가능, 값 지정 시 엄격한 정수 1~4294967295 및 알려진 전체 페이지 이하. 페이지 지정/변경 시 외부 조회 실패 503; text-only 또는 page=null이면 외부 조회 불필요.
+- PATCH /library/{id}/notes/{note_id}: text/page만 변경, 최소 1개 키, text=null 금지, page=null 허용, 생략 필드 유지. 200 Note.
+- DELETE 동일 경로: 204 body 없음. 모든 메모 API 소유권 및 서재/메모 일치 검증, 404, 입력 오류 422. 서재 삭제 시 메모 cascade.
+- 홈 문장 모아보기는 필요한 서재 메모 목록을 조회하는 방식으로 우선 구현(전체 메모 endpoint 후순위). LibraryItem 응답에 메모 배열을 강제로 추가하지 않는다.
+
+### 11.6 취향 분석 확장 (#17)
+
+기존 GET /statistics/preferences의 completed_count, tag_assignment_count, partial, categories, tags 및 기존 count/percentage 필드 유지. 추가: 전체 rated_count와 각 그룹 rated_count, avg_rating, score.
+
+```json
+{"completed_count":4,"rated_count":3,"tag_assignment_count":5,"partial":false,"categories":[{"name":"소설/시/희곡","count":4,"percentage":100.0,"rated_count":3,"avg_rating":4.5,"score":88.9}],"tags":[{"id":1,"name":"SF","count":3,"percentage":60.0,"rated_count":2,"avg_rating":4.5,"score":88.9}]}
+```
+- 기존 COMPLETED 기준 유지 제안. FE 시안은 READING 또는 평가된 WANT도 포함하므로 합의 필요. 평균은 유효 별점만 집계, 미평가 그룹 avg_rating=null, score=null. score=round((반올림 전 평균-0.5)/4.5*100,1). 평균 표시 소수점 2자리.
+- 기존 배열 정렬(count DESC,name ASC) 유지; FE에서 선호도 순 정렬 시 score null 및 UNKNOWN 제외 또는 별도 표시. rated_count 3 미만은 데이터 부족 안내, API는 빈 배열 포함 정상 200. 평가 3권 기준은 제안.
+- 외부 메타데이터 실패 카테고리는 UNKNOWN 및 partial=true; 완독 수와 사용자 태그/별점 집계를 누락하지 않는다. score는 사용자 선호도 환산값, 확률 아님.
+
+### 11.7 추천 확장 (#18)
+
+기존 GET /recommendations?limit=10 및 strategy/partial/items/book/reason 유지. 추가 score(number 또는 null), reasons(string 배열). 홈은 limit=1, 추천 페이지는 limit=5 사용 가능.
+```json
+{"strategy":"PREFERENCE","partial":false,"items":[{"book":{"yes24_item_id":12345,"isbn13":null,"title":"예시 도서","author":null,"publisher":null,"published_date":null,"category_name":"국내도서-소설/시/희곡","cover_url":null,"product_url":"https://www.yes24.com/product/goods/12345","source":"YES24"},"score":88.9,"reason":"선호 장르의 도서","reasons":["선호 장르의 도서"]}]}
+```
+- 기존 후보 공급·중복 및 모든 서재 상품 ID 제외 로직 유지. 실제 후보 category_name에 평가된 카테고리 score가 있을 때만 점수 부여, 나머지 null. 점수 있는 후보 우선 내림차순, 동점/미확인은 후보 원래 순서 유지. POPULAR 또는 평가 부족 시 베스트셀러 중심, score=null.
+- reason은 reasons 첫 원소와 동일; 추천 이유는 확인된 카테고리 또는 실제 검색어/후보 출처에 근거. 후보의 사용자 태그/장르 ID를 추정하지 않고 시안의 70:30 태그 가중치는 보류. 신상품 지원·이용 범위 및 후보 확보 방식 합의 전 신간 추천 문구를 표시하지 않음.
+- score는 확률 아님. metadata 부분 실패 시 partial=true, 모든 필요한 외부 요청 실패 503. 외부 데이터 지속 축적 없음.
+
+### 11.8 FE 이관 체크 및 합의 항목
+
+| FE 화면 | 실제 계약 / 수정 |
+|---|---|
+| 로그인 | /auth/register, /auth/login, /users/me + Bearer; 데모 세션 제거 |
+| 홈 | /library, /goals/yearly, /statistics/summary, /statistics/yearly, /statistics/activity, /recommendations; 부분 실패 분리 |
+| 책 찾기 | /books/search(q 필수), /books/categories, /books/{item_id}; 검색 장르 필터 미지원이면 숨기고 베스트셀러 분류 탐색 사용 |
+| 내 서재 | /library 페이지네이션, yes24_item_id 정수, status 대문자 enum, book=null 안전 처리, 상태/진도/평가/태그/세션/메모 API 분리 |
+| 취향 | /statistics/preferences, /statistics/yearly; 기존 비율과 별점 점수 구분 |
+| 추천 | /recommendations?limit=5, items/reason/reasons/score nullable, 실제 출처/상품 링크 |
+
+- [ ] FE 담당자와 확장 endpoint/타입, 세션 UUID 및 자동 완독 정책 합의
+- [ ] 목표 기본값(null), 메모 조회 UX, 통계 범위, 취향 집계 대상/3권 기준 및 점수 산식 합의
+- [ ] #22~25 MVP 편입 및 일정 확정, FE 대응 Issue 범위 갱신
+- [ ] 실제 YES24 데이터 이용 범위/계정 한도 및 검색 필터·신상품 공급 확인. 미확정 상태에서는 지속 저장·캐시 운영 보류, 개발은 Mock/합성 데이터 이용.
+- [ ] 실제 Swagger 및 통합 테스트로 계약 검증
+
+기존 FE 시안은 참고용이며 실제 JWT/API에 연결되지 않았다. #12는 기존 명세대로 마무리하고 신규 endpoint는 합의 후 순차 구현한다.
