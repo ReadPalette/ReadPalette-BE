@@ -130,6 +130,7 @@ async def list_owned_items(
     page_size: int,
     sort: LibrarySort,
     tag_id: int | None = None,
+    finished_range: tuple[datetime, datetime] | None = None,
 ) -> tuple[list[tuple[LibraryItem, Book]], int]:
 
     filters = [
@@ -147,6 +148,11 @@ async def list_owned_items(
             LibraryItemTag.user_id == LibraryItem.user_id,
             LibraryItemTag.tag_id == tag_id,
         ).exists())
+
+    if finished_range is not None:
+        start, end = finished_range
+        filters.extend([LibraryItem.status == ReadingStatus.COMPLETED,
+                        LibraryItem.finished_at >= start, LibraryItem.finished_at < end])
 
     count_statement = (
         select(func.count())

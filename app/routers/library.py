@@ -106,6 +106,8 @@ async def list_items(
         le=2**53 - 1,
         description="내 태그 ID 필터",
     ),
+    finished_year: int | None = Query(None, ge=1900, le=9998),
+    finished_month: int | None = Query(None, ge=1, le=12),
     current_user: User = Depends(
         get_current_user
     ),
@@ -125,6 +127,8 @@ async def list_items(
         page_size=page_size,
         sort=sort,
         tag_id=tag_id,
+        finished_year=finished_year,
+        finished_month=finished_month,
     )
 
 
