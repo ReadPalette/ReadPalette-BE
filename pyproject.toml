@@ -10,10 +10,12 @@ requires-python = ">=3.11,<3.12"
 dependencies = [
     "fastapi (>=0.165.0,<0.166.0)",
     "uvicorn[standard] (>=0.55.0,<0.56.0)",
-    "sqlalchemy (>=2.1.9,<3.0.0)",
+    "sqlalchemy[asyncio] (>=2.1.9,<3.0.0)",
     "aiomysql (>=0.3.2,<0.4.0)",
     "httpx (>=0.29.0,<0.30.0)",
-    "pydantic-settings (>=2.16.3,<3.0.0)"
+    "pydantic-settings (>=2.16.3,<3.0.0)",
+    "alembic (>=1.20.1,<2.0.0)",
+    "pymysql[rsa] (>=1.2.4,<2.0.0)"
 ]
 
 
