@@ -15,12 +15,16 @@ class AppException(Exception):
         status_code: int,
         code: str,
         message: str,
+        headers: dict | None = None,
+        details: list | None = None,
     ):
         super().__init__(message)
 
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.headers = headers
+        self.details = details
 
 
 def error_response(
@@ -59,6 +63,8 @@ async def app_exception_handler(
         status_code=exc.status_code,
         code=exc.code,
         message=exc.message,
+        headers=exc.headers,
+        details=exc.details,
     )
 
 
