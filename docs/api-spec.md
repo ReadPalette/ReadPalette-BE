@@ -97,6 +97,8 @@
 | PUT | /library/{id}/tags | O | 200 |
 | GET | /statistics/monthly | O | 200 |
 | GET | /statistics/yearly | O | 200 |
+| GET | /goals/yearly | O | 200 |
+| PUT | /goals/yearly/{year} | O | 200 |
 | GET | /statistics/preferences | O | 200 |
 | GET | /recommendations | O | 200 |
 
@@ -275,7 +277,7 @@ Request: `{"tag_ids":[1,2]}`
 - YES24 FAQ: https://developers.yes24.com/support/faq
 - YES24 개발자 문서: https://developers.yes24.com/docs
 - 외부 API 키는 서버 전용. CORS는 로컬 FE origin `http://localhost:3000` 및 배포 FE origin을 환경변수로 허용한다.
-- §2의 23개 API 및 §11 확장 9개 중 #16 작업 시작 기준 총 20개 구현(헬스체크 제외). 월별/연간/요약 3개 병합 시 23/32개. 나머지는 계획. 실제 통합 검증은 각 Issue에서 확인한다.
+- 헬스체크를 제외한 계획 32개 중 #16 병합으로 23개를 구현했고 #23에서 연간 목표 API 2개를 추가했다. 실제 통합 검증은 각 Issue에서 확인한다.
 
 
 ## 11. v0.2 FE v3 대응 확장 계약 제안 (합의 대기)
@@ -286,8 +288,8 @@ Request: `{"tag_ids":[1,2]}`
 
 | Method | Path | 성공 | Issue |
 |---|---|---|---|
-| GET | /goals/yearly?year=2026 | 200 | #23 |
-| PUT | /goals/yearly/{year} | 200 | #23 |
+| GET | /goals/yearly?year=2026 | 200 | #23 구현 |
+| PUT | /goals/yearly/{year} | 200 | #23 구현 |
 | POST | /library/{id}/sessions | 201 / 200(재시도) | #24 |
 | GET | /statistics/activity | 200 | #25 |
 | GET | /statistics/summary | 200 | #16 |
@@ -300,15 +302,15 @@ Request: `{"tag_ids":[1,2]}`
 
 ### 11.2 연간 독서 목표 / 올해의 책장 (#23)
 
-GET /goals/yearly?year=2026 (year 생략 시 현재 KST 연도, 범위 1900~9998).
+GET /goals/yearly?year=2026은 인증된 사용자의 목표를 조회한다. year 생략 시 현재 KST 연도를 사용하며, 허용 범위는 1900~9998이다.
 
 200 예시:
 ```json
 {"year":2026,"target_count":12,"completed_count":5,"achievement_percent":41.7}
 ```
-- 미설정 시 target_count=null, achievement_percent=null. 완료 수는 기존 yearly 통계와 동일한 현재 COMPLETED 기준.
-- PUT /goals/yearly/{year} 요청: {"target_count":12}. 엄격한 정수 1~365, 경로 연도 범위 동일, upsert, 응답은 위 Goal 형식. 200, 422.
-- 목표 초과 시 achievement_percent는 100 초과 가능. 책장 칸 채움은 FE가 목표/완독 수를 이용하여 구성한다.
+- 미설정 시 target_count=null, achievement_percent=null. completed_count는 연간 통계와 동일하게 해당 KST 연도에 완독했고 현재 상태가 COMPLETED인 본인 서재 기록을 센다.
+- PUT /goals/yearly/{year}는 `{"target_count":12}`를 받아 본인의 해당 연도 목표를 생성하거나 갱신하고, 위 형식으로 200을 반환한다. target_count는 JSON 정수 1~365만 허용한다. 경로 연도 범위는 조회와 동일하다. 추가 필드와 입력 형식·범위 오류는 422, JWT 누락·오류는 두 API 모두 401이다.
+- achievement_percent는 completed_count / target_count × 100을 소수점 첫째 자리까지 반올림한 JSON 숫자다. 목표 초과 시 100을 넘을 수 있다. 책장 칸 채움은 FE가 목표/완독 수를 이용하여 구성한다.
 - 올해 완독 도서 목록은 GET /library?status=COMPLETED&finished_year=2026&sort=finished_desc&page=1&page_size=50로 별도 페이지네이션 조회. 기존 목록에 finished_year(1900~9998), finished_month(1~12, year 필수) 선택 필터 지원(#16). 필터 사용 시 COMPLETED인 행만 반환, 다른 status를 명시하면 422. KST 기간 반개구간을 UTC로 변환. FE는 필요한 페이지를 추가 조회하고 책장 순서를 finished_at 오름차순으로 표시. book=null일 때 제목 없이 안전하게 표시.
 
 ### 11.3 독서 진행률과 일일 기록 (#13/#24)
