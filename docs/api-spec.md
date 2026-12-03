@@ -126,7 +126,7 @@ Request body 없음. 200: User, 401: 인증 오류.
 ## 4. 도서 (Issue #8~10)
 
 ### GET /books/search?q=삼체&page=1&page_size=20
-- q 필수, page/page_size 선택. 서버는 YES24 `/goods/itemList`의 query, category=BOOK, page, pageSize, detail=N으로 요청한다.
+- q 필수, page/page_size 선택. 서버는 YES24 `/goods/itemList`에 BOOK 및 EBOOK 유형을 각각 요청하고 결과를 통합한다.
 - 200: 공통 페이지 목록, items=BookSummary[]. 검색 결과 없음은 200 + 빈 배열. 외부 검색어 자동 교정 가능.
 - 422: 잘못된 검색어/페이지. 외부 오류는 공통 502/503.
 
@@ -387,3 +387,17 @@ POST /library/{id}/notes
 - [ ] 실제 Swagger 및 통합 테스트로 계약 검증
 
 기존 FE 시안은 참고용이며 실제 JWT/API에 연결되지 않았다. #12는 기존 명세대로 마무리하고 신규 endpoint는 합의 후 순차 구현한다.
+
+
+## 12. 통합 도서 검색 (#41)
+
+- 국내 종이책 및 전자책 통합 검색
+- 기존 검색 API 요청 및 응답 구조 유지
+- 유형별 검색 결과를 교차 배치
+- 한 유형의 결과 소진 시 나머지 유형 반환
+- 전체 검색 결과 수를 기준으로 페이지네이션
+- 서로 다른 상품 ID는 별도 도서로 유지
+- 전자책의 전체 페이지 수가 없으면 null 처리
+- 외부 API 오류 발생 시 기존 502/503 정책 적용
+- 외국도서 및 비도서 상품은 검색 범위 제외
+- 검색 결과의 실시간 변경에 따라 페이지 간 결과가 달라질 수 있음
