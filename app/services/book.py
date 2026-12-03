@@ -1,3 +1,5 @@
+import math
+
 from datetime import datetime, date
 from urllib.parse import urlsplit
 
@@ -5,6 +7,7 @@ from app.clients.yes24 import Yes24Client
 from app.core.exceptions import AppException
 from app.schemas.book import (
     BookSummary,
+    BookDetail,
     BookSearchResponse,
 )
 
@@ -14,6 +17,14 @@ def upstream_error() -> AppException:
         status_code=502,
         code="UPSTREAM_ERROR",
         message="YES24 도서 데이터 형식이 올바르지 않습니다.",
+    )
+
+
+def book_not_found() -> AppException:
+    return AppException(
+        status_code=404,
+        code="NOT_FOUND",
+        message="존재하지 않는 도서입니다.",
     )
 
 
@@ -58,6 +69,29 @@ def normalize_isbn13(value) -> str | None:
         return value
 
     return None
+
+
+def normalize_positive_int(value) -> int | None:
+    if (
+        type(value) is int
+        and 1 <= value <= 2**53 - 1
+    ):
+        return value
+
+    return None
+
+
+def normalize_rating(value) -> float | None:
+    if type(value) not in (int, float):
+        return None
+
+    if not 0 <= value <= 10:
+        return None
+
+    if not math.isfinite(value):
+        return None
+
+    return float(value)
 
 
 def normalize_yes24_url(value) -> str | None:
@@ -136,6 +170,54 @@ def normalize_book(item: dict) -> BookSummary:
     )
 
 
+def normalize_book_detail(
+    item: dict,
+) -> BookDetail:
+    summary = normalize_book(item)
+
+    content_detail = item.get(
+        "contentDetail"
+    )
+
+    if not isinstance(
+        content_detail,
+        dict,
+    ):
+        content_detail = {}
+
+    return BookDetail(
+        **summary.model_dump(),
+
+        subtitle=normalize_text(
+            item.get("subTitle")
+        ),
+
+        total_pages=normalize_positive_int(
+            item.get("pages")
+        ),
+
+        external_rating=normalize_rating(
+            item.get("starScore")
+        ),
+
+        description=normalize_text(
+            content_detail.get(
+                "bookIntroduction"
+            )
+        ),
+
+        table_of_contents=normalize_text(
+            content_detail.get(
+                "tableOfContents"
+            )
+        ),
+
+        ebook_id=normalize_positive_int(
+            item.get("ebookId")
+        ),
+    )
+
+
 async def search_books(
     client: Yes24Client,
     query: str,
@@ -198,3 +280,39 @@ async def search_books(
         total_count=total_count,
         total_pages=total_pages,
     )
+
+
+async def get_book_detail(
+    client: Yes24Client,
+    item_id: int,
+) -> BookDetail:
+
+    data = await client.get(
+        "goods/itemDetail",
+        params={
+            "searchType": "ItemId",
+            "query": str(item_id),
+            "detail": "Y",
+        },
+        not_found_codes=("GOODS_001",),
+    )
+
+    if data is None:
+        raise book_not_found()
+
+    raw_items = data.get("items")
+
+    if not isinstance(raw_items, list):
+        raise upstream_error()
+
+    if not raw_items:
+        raise book_not_found()
+
+    for item in raw_items:
+        if not isinstance(item, dict):
+            raise upstream_error()
+
+        if item.get("itemId") == item_id:
+            return normalize_book_detail(item)
+
+    raise upstream_error()
