@@ -30,9 +30,17 @@ def error_response(
     details: list | None = None,
     headers: dict | None = None,
 ) -> JSONResponse:
+    response_headers = dict(headers or {})
+
+    if status_code == 401:
+        response_headers.setdefault(
+            "WWW-Authenticate",
+            "Bearer",
+        )
+
     return JSONResponse(
         status_code=status_code,
-        headers=headers,
+        headers=response_headers,
         content={
             "error": {
                 "code": code,

@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -21,6 +21,13 @@ class Settings(BaseSettings):
 
     YES24_API_KEY: SecretStr = SecretStr("")
     YES24_BASE_URL: str = "https://apis.yes24.com/v1"
+
+    JWT_SECRET_KEY: SecretStr = SecretStr("")
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(
+        default=60,
+        ge=1,
+        le=1440,
+    )
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
