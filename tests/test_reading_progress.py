@@ -43,6 +43,7 @@ def progress_client(monkeypatch):
         user_id=USER_ID,
         book_id=1,
         status=ReadingStatus.READING,
+        reading_format="EBOOK",
         current_page=120,
         rating=Decimal("4.5"),
         review="기존 감상평",
@@ -140,6 +141,7 @@ def test_update_progress(
 
     # 100%에서도 자동 완독하지 않음
     assert data["status"] == "READING"
+    assert data["reading_format"] == "EBOOK"
     assert data["finished_at"] is None
 
     # 기존 별점 및 감상평 유지

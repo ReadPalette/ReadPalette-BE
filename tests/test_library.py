@@ -52,6 +52,7 @@ def make_library_item(
     current_page=0,
     started_at=None,
     finished_at=None,
+    reading_format=None,
 ):
     now = datetime(2026, 12, 3, 5, 0, 0)
 
@@ -60,6 +61,7 @@ def make_library_item(
         user_id=USER_ID,
         book_id=1,
         status=status,
+        reading_format=reading_format,
         current_page=current_page,
         started_at=started_at,
         finished_at=finished_at,
@@ -82,6 +84,7 @@ def library_client(monkeypatch):
     async def create_item(**kwargs):
         return make_library_item(
             status=kwargs["status"],
+            reading_format=kwargs["reading_format"],
             current_page=kwargs["current_page"],
             started_at=kwargs["started_at"],
             finished_at=kwargs["finished_at"],
@@ -199,6 +202,7 @@ def test_register_library(
     assert data["yes24_item_id"] == PRODUCT_ID
 
     assert data["status"] == status
+    assert data["reading_format"] is None
 
     assert data["current_page"] == expected_page
 
