@@ -1,6 +1,7 @@
 from fastapi import (
     APIRouter,
     Depends,
+    Path,
     Query,
 )
 
@@ -9,8 +10,14 @@ from app.clients.yes24 import (
     get_yes24_client,
 )
 from app.core.exceptions import AppException
-from app.schemas.book import BookSearchResponse
-from app.services.book import search_books
+from app.schemas.book import (
+    BookDetail,
+    BookSearchResponse,
+)
+from app.services.book import (
+    get_book_detail,
+    search_books,
+)
 
 
 router = APIRouter(
@@ -62,4 +69,26 @@ async def search(
         query=query,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.get(
+    "/{item_id}",
+    response_model=BookDetail,
+    summary="도서 상세 조회",
+)
+async def detail(
+    item_id: int = Path(
+        ...,
+        gt=0,
+        le=2**53 - 1,
+        description="YES24 상품 ID",
+    ),
+    client: Yes24Client = Depends(
+        get_yes24_client
+    ),
+):
+    return await get_book_detail(
+        client=client,
+        item_id=item_id,
     )

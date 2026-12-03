@@ -26,6 +26,29 @@ class BookSummary(BaseModel):
     source: Literal["YES24"] = "YES24"
 
 
+class BookDetail(BookSummary):
+    subtitle: str | None = None
+
+    total_pages: int | None = Field(
+        default=None,
+        gt=0,
+    )
+
+    external_rating: float | None = Field(
+        default=None,
+        allow_inf_nan=False,
+    )
+
+    description: str | None = None
+
+    table_of_contents: str | None = None
+
+    ebook_id: int | None = Field(
+        default=None,
+        gt=0,
+    )
+
+
 class BookSearchResponse(BaseModel):
     items: list[BookSummary]
 
