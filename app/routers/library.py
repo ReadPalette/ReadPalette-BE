@@ -1,0 +1,145 @@
+from fastapi import (
+    APIRouter,
+    Depends,
+    Path,
+    Query,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.clients.yes24 import (
+    Yes24Client,
+    get_yes24_client,
+)
+from app.core.database import get_db
+from app.core.exceptions import AppException
+from app.dependencies.auth import get_current_user
+from app.models.user import User
+from app.models.library_item import ReadingStatus
+from app.schemas.library import (
+    LibraryCreate,
+    LibraryItemResponse,
+    LibraryListResponse,
+    LibrarySort,
+)
+from app.services.library import (
+    register_library,
+    get_library_item,
+    get_library_list,
+)
+
+
+router = APIRouter(
+    prefix="/api/v1/library",
+    tags=["Library"],
+)
+
+
+@router.post(
+    "",
+    response_model=LibraryItemResponse,
+    status_code=201,
+    summary="내 서재 도서 등록",
+)
+async def create(
+    request: LibraryCreate,
+    current_user: User = Depends(
+        get_current_user
+    ),
+    db: AsyncSession = Depends(
+        get_db
+    ),
+    client: Yes24Client = Depends(
+        get_yes24_client
+    ),
+):
+    return await register_library(
+        db=db,
+        client=client,
+        user_id=current_user.id,
+        request=request,
+    )
+
+
+@router.get(
+    "",
+    response_model=LibraryListResponse,
+    summary="내 서재 목록 조회",
+)
+async def list_items(
+    status: ReadingStatus | None = Query(
+        default=None
+    ),
+    page: int = Query(
+        default=1,
+        ge=1,
+    ),
+    page_size: int = Query(
+        default=20,
+        ge=1,
+        le=50,
+    ),
+    sort: LibrarySort = Query(
+        default="updated_desc"
+    ),
+    tag_id: int | None = Query(
+        default=None,
+        gt=0,
+        le=2**53 - 1,
+        description="태그 필터는 Issue #15에서 지원 예정",
+    ),
+    current_user: User = Depends(
+        get_current_user
+    ),
+    db: AsyncSession = Depends(
+        get_db
+    ),
+    client: Yes24Client = Depends(
+        get_yes24_client
+    ),
+):
+    if tag_id is not None:
+        raise AppException(
+            status_code=422,
+            code="VALIDATION_ERROR",
+            message="태그 필터는 아직 지원하지 않습니다.",
+        )
+
+    return await get_library_list(
+        db=db,
+        client=client,
+        user_id=current_user.id,
+        status=status,
+        page=page,
+        page_size=page_size,
+        sort=sort,
+    )
+
+
+@router.get(
+    "/{id}",
+    response_model=LibraryItemResponse,
+    summary="내 서재 도서 상세 조회",
+)
+async def detail(
+    id: int = Path(
+        ...,
+        gt=0,
+        le=2**53 - 1,
+        description="내 서재 기록 ID",
+    ),
+    current_user: User = Depends(
+        get_current_user
+    ),
+    db: AsyncSession = Depends(
+        get_db
+    ),
+    client: Yes24Client = Depends(
+        get_yes24_client
+    ),
+):
+    return await get_library_item(
+        db=db,
+        client=client,
+        user_id=current_user.id,
+        item_id=id,
+    )
