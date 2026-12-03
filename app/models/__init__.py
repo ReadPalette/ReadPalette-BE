@@ -5,6 +5,7 @@ from app.models.library_item import (
     LibraryItem,
     ReadingStatus,
 )
+from app.models.reading_session import ReadingSession
 
 
 __all__ = [
@@ -13,4 +14,5 @@ __all__ = [
     "Book",
     "LibraryItem",
     "ReadingStatus",
+    "ReadingSession",
 ]
