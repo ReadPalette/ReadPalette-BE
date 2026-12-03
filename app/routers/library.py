@@ -3,6 +3,7 @@ from fastapi import (
     Depends,
     Path,
     Query,
+    Response,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,10 +22,17 @@ from app.schemas.library import (
     LibraryListResponse,
     LibrarySort,
 )
+from app.schemas.reading_record import (
+    ReadingRecordUpdate,
+)
 from app.services.library import (
     register_library,
     get_library_item,
     get_library_list,
+)
+from app.services.reading_record import (
+    update_reading_record,
+    delete_reading_record,
 )
 
 
@@ -142,4 +150,67 @@ async def detail(
         client=client,
         user_id=current_user.id,
         item_id=id,
+    )
+
+
+@router.patch(
+    "/{id}",
+    response_model=LibraryItemResponse,
+    summary="독서 상태 변경",
+)
+async def update(
+    request: ReadingRecordUpdate,
+    id: int = Path(
+        ...,
+        gt=0,
+        le=2**53 - 1,
+        description="내 서재 기록 ID",
+    ),
+    current_user: User = Depends(
+        get_current_user
+    ),
+    db: AsyncSession = Depends(
+        get_db
+    ),
+    client: Yes24Client = Depends(
+        get_yes24_client
+    ),
+):
+    return await update_reading_record(
+        db=db,
+        client=client,
+        user_id=current_user.id,
+        item_id=id,
+        request=request,
+    )
+
+
+@router.delete(
+    "/{id}",
+    status_code=204,
+    response_class=Response,
+    summary="서재 도서 삭제",
+)
+async def delete_item(
+    id: int = Path(
+        ...,
+        gt=0,
+        le=2**53 - 1,
+        description="내 서재 기록 ID",
+    ),
+    current_user: User = Depends(
+        get_current_user
+    ),
+    db: AsyncSession = Depends(
+        get_db
+    ),
+):
+    await delete_reading_record(
+        db=db,
+        user_id=current_user.id,
+        item_id=id,
+    )
+
+    return Response(
+        status_code=204,
     )
