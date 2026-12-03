@@ -1,5 +1,6 @@
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.book import Book
 from app.models.library_item import LibraryItem
@@ -13,6 +14,7 @@ async def get_owned_item_for_update(
 
     statement = (
         select(LibraryItem, Book)
+        .options(selectinload(LibraryItem.tags))
         .join(
             Book,
             LibraryItem.book_id == Book.id,

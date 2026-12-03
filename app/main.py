@@ -13,6 +13,7 @@ from app.routers import (
     books,
     library,
     reading_sessions,
+    tags,
 )
 
 
@@ -40,6 +41,7 @@ app.include_router(users.router)
 app.include_router(books.router)
 app.include_router(library.router)
 app.include_router(reading_sessions.router)
+app.include_router(tags.router)
 
 
 @app.get("/", tags=["Health"])

@@ -3,6 +3,7 @@ from decimal import Decimal
 from enum import Enum
 
 from sqlalchemy import (
+    and_,
     CheckConstraint,
     Enum as SAEnum,
     ForeignKey,
@@ -16,9 +17,10 @@ from sqlalchemy.dialects.mysql import (
     DATETIME,
     INTEGER,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, utc_now
+from app.models.tag import LibraryItemTag, Tag
 
 
 class ReadingStatus(str, Enum):
@@ -135,6 +137,17 @@ class LibraryItem(Base):
             validate_strings=True,
         ),
         nullable=True,
+    )
+
+    # Explicitly eager-loaded by library CRUD. No async lazy-loading in serialization.
+    tags: Mapped[list[Tag]] = relationship(
+        Tag,
+        secondary=LibraryItemTag.__table__,
+        primaryjoin=lambda: and_(LibraryItem.id == LibraryItemTag.library_item_id, LibraryItem.user_id == LibraryItemTag.user_id),
+        secondaryjoin=lambda: and_(Tag.id == LibraryItemTag.tag_id, Tag.user_id == LibraryItemTag.user_id),
+        order_by=lambda: (Tag.name, Tag.id),
+        viewonly=True,
+        lazy="raise",
     )
 
     current_page: Mapped[int] = mapped_column(

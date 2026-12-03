@@ -44,6 +44,7 @@ def progress_client(monkeypatch):
         book_id=1,
         status=ReadingStatus.READING,
         reading_format="EBOOK",
+        tags=[],
         current_page=120,
         rating=Decimal("4.5"),
         review="기존 감상평",
