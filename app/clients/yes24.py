@@ -17,6 +17,15 @@ class Yes24Client:
         not_found_codes: tuple[str, ...] = (),
     ) -> dict[str, Any] | None:
 
+        if not self.client.headers.get(
+            "X-Api-Key", ""
+        ).strip():
+            raise AppException(
+                status_code=503,
+                code="UPSTREAM_UNAVAILABLE",
+                message="도서 조회 서비스를 이용할 수 없습니다.",
+            )
+
         try:
             response = await self.client.get(
                 path,
@@ -115,13 +124,6 @@ async def get_yes24_client() -> AsyncGenerator[
         .get_secret_value()
         .strip()
     )
-
-    if not api_key:
-        raise AppException(
-            status_code=503,
-            code="UPSTREAM_UNAVAILABLE",
-            message="도서 검색 서비스를 이용할 수 없습니다.",
-        )
 
     async with httpx.AsyncClient(
         base_url=(
