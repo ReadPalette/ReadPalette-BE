@@ -14,9 +14,16 @@ from app.schemas.book import (
     BookDetail,
     BookSearchResponse,
 )
+from app.schemas.category import (
+    CategoryListResponse,
+)
 from app.services.book import (
     get_book_detail,
     search_books,
+)
+from app.services.discovery import (
+    get_categories,
+    get_bestsellers,
 )
 
 
@@ -67,6 +74,53 @@ async def search(
     return await search_books(
         client=client,
         query=query,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get(
+    "/categories",
+    response_model=CategoryListResponse,
+    summary="도서 카테고리 조회",
+)
+async def categories(
+    client: Yes24Client = Depends(
+        get_yes24_client
+    ),
+):
+    return await get_categories(
+        client=client,
+    )
+
+
+@router.get(
+    "/bestsellers",
+    response_model=BookSearchResponse,
+    summary="카테고리별 베스트셀러 조회",
+)
+async def bestsellers(
+    category_id: str = Query(
+        default="001",
+        pattern=r"^[0-9]{1,30}$",
+        description="YES24 카테고리 ID",
+    ),
+    page: int = Query(
+        default=1,
+        ge=1,
+    ),
+    page_size: int = Query(
+        default=20,
+        ge=1,
+        le=50,
+    ),
+    client: Yes24Client = Depends(
+        get_yes24_client
+    ),
+):
+    return await get_bestsellers(
+        client=client,
+        category_id=category_id,
         page=page,
         page_size=page_size,
     )
