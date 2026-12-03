@@ -1,15 +1,15 @@
 # ReadPalette ERD (MVP)
 
 - 작성일: 2026-12-03
-- 상태: 설계안 v0.1 (FE 합의 후 확정)
+- 상태: 설계안 v0.2 검토용 (기존 v0.1 계약 유지, §8 확장안은 FE 합의 후 적용)
 - DB: MySQL 8.4 / InnoDB / utf8mb4
 - 관련 Issue: #4
 
 ## 1. 설계 원칙
 
-사용자 생성 기록과 YES24 상품 정보를 분리한다. YES24 이용약관 제6조는 허용 범위 밖의 데이터 저장·가공·배포 등을 금지한다. ISBN13·상품번호의 장기 보관과 일시 캐싱의 구체적 허용 범위는 공개 FAQ 및 약관에서 명시적으로 확인되지 않았다. 따라서 books의 식별자 저장과 외부 메타데이터의 임시 캐시는 승인 여부를 확인해야 하는 조건부 설계안이며, 허용 확인 전 실제 지속 저장 및 캐시 운영은 보류한다. 사용자 생성 기록은 외부 데이터와 분리한다. 도서 정보가 표시되는 화면에서 YES24 출처 및 상품 링크를 제공한다. 외부 데이터를 대량 축적하거나 원본 또는 파생 분석 데이터셋으로 저장하지 않는다.
+사용자 생성 기록과 YES24 상품 정보를 분리한다. ISBN13·상품번호의 장기 보관과 일시 캐싱 허용 범위는 공식 확인이 필요한 미확정 사항이다. 따라서 books의 식별자 저장과 외부 메타데이터의 임시 캐시는 승인 여부를 확인해야 하는 조건부 설계안이며, 허용 확인 전 실제 지속 저장 및 캐시 운영은 보류한다. 사용자 생성 기록은 외부 데이터와 분리한다. 도서 정보가 표시되는 화면에서 YES24 출처 및 상품 링크를 제공한다. 외부 데이터를 대량 축적하거나 원본 또는 파생 분석 데이터셋으로 저장하지 않는다.
 
-MVP는 5개 테이블을 사용한다. 독서 메모, 목표, 세션, 재독 이력은 후속 기능이다. 통계와 추천은 요청 시 계산한다.
+v0.1 기본 설계는 5개 테이블을 사용한다. FE v3 대응 확장 후보 3개 테이블은 §8에 정의한다(합의 전 미구현). 재독 이벤트 이력은 별도 범위이며 통계와 추천은 요청 시 계산한다.
 
 ## 2. ERD
 
@@ -171,7 +171,7 @@ erDiagram
 - 서버 환경변수 YES24_API_KEY만 사용. 브라우저에 노출하지 않는다.
 - 허용 범위 확인 후 적용할 MVP 프로세스 내 TTL 캐시 설계안: 기본 600초, 최대 512개 키, 제한 동시 호출, 만료 즉시 조회 대상 제외/정리. DB·디스크·백업에 외부 메타데이터 미저장. 가격/판매정보는 MVP에서 반환하지 않음.
 - 검색/상세/카테고리/베스트셀러 캐시 키는 정규화된 요청 파라미터별로 구분. 만료된 캐시를 영구 대체 데이터로 사용하지 않는다.
-- 외부 호출은 현재 공식 기본 한도(일 5,000회, 초당 버스트 제한의 수치는 계정 정책 확인)를 넘지 않도록 서비스 전체 제한을 적용하는 방향으로 구현. MVP 단일 프로세스 전제, 실제 계정 한도 확인; FAQ 기준 일일 한도는 계정 단위이며 KST 자정 초기화. 429는 무한 재시도하지 않는다.
+- 외부 호출 제한 수치, 초기화 시각, 계정별 허용 범위는 공식 확인 필요. 확인 후 서비스 전체 제한을 적용하며 429는 무한 재시도하지 않는다.
 - 서재 조회에서 외부 실패 시 book=null, metadata_status=UNAVAILABLE, COMPLETED 이외 progress_percent=null. 사용자 데이터는 반환한다.
 
 ## 7. 참고 자료 및 미확정 사항
@@ -181,3 +181,109 @@ erDiagram
 - https://developers.yes24.com/docs (인증, 요청 제한)
 - 실제 외부 API 호출 결과: 2026-12-03 검색·상세·카테고리 HTTP 200.
 - 본 문서는 제안된 설계 계약이다. YES24 데이터 이용 범위 확인, FE 담당자 합의, MySQL 실제 제약조건 구현/검증, 베스트셀러 연동 및 오류/호출 제한 테스트는 후속 작업이다.
+
+
+## 8. v0.2 FE v3 대응 확장안 (합의 대기)
+
+참고: [FE PR #20](https://github.com/mxxxdxxx/ReadPalette-FE/pull/20), [v3 시안](https://github.com/mxxxdxxx/ReadPalette-FE/tree/b6c1aaf9db70ef9f45f3d0427b6f16bd68a69e04/prototype). 시안은 독립 목업이며 DB/API 구현 근거가 아니다. 아래 확장안은 기존 5개 테이블 및 제약을 변경하지 않고 3개를 추가하는 제안이다. 승인 후 #22~25에서 Alembic을 각각 적용한다. users/books/library_items는 현재 develop에 구현되어 있으며 tags/library_item_tags는 기존 #15 설계다. 실제 외부 식별자 지속 저장은 #3/#4 확인 전 추가 운영하지 않는다.
+
+```mermaid
+erDiagram
+    USERS ||--o{ LIBRARY_ITEMS : owns
+    BOOKS ||--o{ LIBRARY_ITEMS : references
+    USERS ||--o{ TAGS : owns
+    LIBRARY_ITEMS ||--o{ LIBRARY_ITEM_TAGS : has
+    TAGS ||--o{ LIBRARY_ITEM_TAGS : labels
+    USERS ||--o{ READING_GOALS : sets
+    LIBRARY_ITEMS ||--o{ READING_SESSIONS : logs
+    LIBRARY_ITEMS ||--o{ READING_NOTES : has
+    READING_GOALS {
+        BIGINT user_id PK,FK
+        SMALLINT year PK
+        SMALLINT target_count
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    READING_SESSIONS {
+        BIGINT id PK
+        BIGINT library_item_id FK
+        BIGINT user_id FK
+        CHAR request_id
+        DATE reading_date
+        INT pages_read
+        INT current_page_after
+        DATETIME created_at
+    }
+    READING_NOTES {
+        BIGINT id PK
+        BIGINT library_item_id FK
+        BIGINT user_id FK
+        TEXT text
+        INT page
+        DATETIME created_at
+        DATETIME updated_at
+    }
+```
+
+### reading_goals (#23)
+
+| 컬럼 | 타입 | NULL | 제약/설명 |
+|---|---|---|---|
+| user_id | BIGINT UNSIGNED | N | PK 일부, FK users.id ON DELETE CASCADE |
+| year | SMALLINT UNSIGNED | N | PK 일부, KST 연도 1900~9998 |
+| target_count | SMALLINT UNSIGNED | N | CHECK 1~365 |
+| created_at | DATETIME(6) | N | UTC |
+| updated_at | DATETIME(6) | N | UTC |
+
+- PK(user_id, year). 연간 목표만 지원(월별 목표 후순위). 미설정은 null이며 임의 기본값을 DB에 만들지 않는다.
+- 완독 수는 기존 finished_at 집계 결과. 완료율은 completed_count/target_count*100(소수점 1자리, 100 초과 허용); 화면 채움은 목표까지만 표시 가능. 완독 도서 목록은 서재 완료 기간 필터로 조회한다.
+
+### reading_sessions (#24)
+
+| 컬럼 | 타입 | NULL | 제약/설명 |
+|---|---|---|---|
+| id | BIGINT UNSIGNED | N | PK, AUTO_INCREMENT |
+| library_item_id | BIGINT UNSIGNED | N | 복합 FK 일부 |
+| user_id | BIGINT UNSIGNED | N | 복합 FK 일부 |
+| request_id | CHAR(36) ASCII | N | 정규화 UUID, 재시도 중복 방지 |
+| reading_date | DATE | N | 서버가 생성 시 결정한 KST 날짜 |
+| pages_read | INT UNSIGNED | N | CHECK 1~2000 |
+| current_page_after | INT UNSIGNED | N | 적용 직후 누적 페이지 스냅샷 |
+| created_at | DATETIME(6) | N | UTC |
+
+- FK(library_item_id,user_id) REFERENCES library_items(id,user_id) ON DELETE CASCADE. UNIQUE(user_id,request_id), INDEX(user_id,reading_date), INDEX(library_item_id,user_id).
+- 1개 요청 = 1개 실제 독서 활동 이벤트. 절대 페이지 PATCH(#13)와 구분한다. 절대 페이지 정정/수동 완독/상태 초기화는 새 세션을 생성하지 않는다. 세션은 누적 페이지 차이로 재구성하지 않는다.
+- READING 상태 전용. WANT_TO_READ는 먼저 상태를 변경한다. COMPLETED 재독도 먼저 READING으로 전환하고 필요 시 절대 페이지를 정정한다. 일일 기록은 과거 상태 변경 이후에도 유지한다.
+- 서버는 소유권, UUID 및 기존 요청을 확인하고, 도서 메타데이터를 조회한 뒤 트랜잭션에서 서재 행을 잠그고 상태·현재 페이지·중복 여부를 재검증한다. 현재 페이지 + pages_read가 INT UNSIGNED 상한 또는 알려진 total_pages를 넘으면 거부(422). 외부 조회 실패 시 503, 성공했으나 전체 페이지 수 불명이면 DB 상한까지 허용.
+- 누적 페이지 업데이트 및 세션 INSERT를 한 트랜잭션에서 처리한다. 동일 사용자/UUID/서재/증가량 재요청은 최초 세션을 반환(200)하고 다시 증가시키지 않음. 같은 UUID의 다른 payload는 409. UNIQUE 충돌 경로는 rollback 후 최초 행을 재확인한다.
+- 기존 정책에 맞추어 세션 기록도 100% 도달 시 자동 완독하지 않는 안을 권장한다. FE는 별도 완독 버튼을 제공. 시안의 자동 완독 및 초과 페이지 자동 절삭과 달라 합의 필요.
+- 세션 수정/삭제·과거 날짜 입력·독서 시간은 후순위. 서재 삭제는 연결 세션도 삭제하므로 활동 통계가 바뀔 수 있음(삭제 확인 UI에 명시). 상태 변경은 세션을 삭제하지 않음.
+
+### reading_notes (#22)
+
+| 컬럼 | 타입 | NULL | 제약/설명 |
+|---|---|---|---|
+| id | BIGINT UNSIGNED | N | PK, AUTO_INCREMENT |
+| library_item_id | BIGINT UNSIGNED | N | 복합 FK 일부 |
+| user_id | BIGINT UNSIGNED | N | 복합 FK 일부 |
+| text | TEXT | N | trim 후 1~1000자 (API 검증) |
+| page | INT UNSIGNED | Y | NULL 또는 1 이상, 알려진 전체 페이지 이하 |
+| created_at | DATETIME(6) | N | UTC |
+| updated_at | DATETIME(6) | N | UTC |
+
+- FK(library_item_id,user_id) REFERENCES library_items(id,user_id) ON DELETE CASCADE. INDEX(library_item_id,user_id,created_at,id).
+- 사용자 직접 입력 문장/메모만 저장. 별점/감상평과 분리한다. 소유자만 조회/등록/수정/삭제. 페이지가 주어지면 양수 검증, 외부 조회 실패 시 페이지가 변경되는 요청은 503; 정상 조회이나 total_pages 불명이면 DB 상한만 적용. page 미입력/null이면 외부 조회 불필요. 읽기·삭제는 메타데이터 의존 없음.
+
+### 집계 및 알고리즘 개정 제안 (#16~18, #25)
+
+- 기존 완독 집계와 독서 활동을 분리한다. 완독 수는 현재 COMPLETED인 기록, 실제 읽은 페이지는 reading_sessions.pages_read 합계. 최근 14일은 KST 오늘 포함 14일 연속(오름차순, 빈 날 0); 7일은 마지막 7개. today_logged는 오늘 합계 > 0. 현재 연속일은 오늘 기록이 없으면 어제부터, 어제도 없으면 0; 최장 연속일은 전체 활동 날짜 중 최대. 미래 일자는 포함하지 않는다.
+- 서재 현황은 메타데이터 없이 현재 상태별 권수 및 사용자 별점 평균을 집계한다. 연간/월간 완독 목록은 finished_at KST 필터로 조회; 외부 실패에도 내부 완독 수 유지.
+- 취향 분석은 기존 COMPLETED 범위를 유지하는 안(시안은 READING 또는 별점이 있는 WANT도 포함하므로 합의 필요). 카테고리/태그별 count·percentage 유지, rated_count/avg_rating/score 추가. score=round((평균 별점-0.5)/4.5*100,1), 미평가 그룹 score=null, 평균은 별점이 있는 기록만 사용. 그룹 평균은 반올림 전 값으로 점수 계산. 평가 3권 미만은 데이터 부족 안내, 미평가/UNKNOWN을 선호 장르라고 단정하지 않는다. FE 목업의 1~5 산식을 그대로 사용하지 않는다.
+- 추천은 기존 상품 ID 제외 및 중복 제거. 실제 category_name으로 분류 가능한 후보의 카테고리 score를 보조 정렬에 사용(미확인/미평가 score=null, 점수 있는 후보 우선, 동점 기존 후보 순서). 사용자 태그는 검색어로만 활용하고 후보 태그 일치로 주장하지 않는다. score는 선호도 지표이지 만족 확률이 아니다. 후보 공급은 기존 검색+베스트셀러 유지, 신상품은 지원 및 이용 범위 확인 후 별도 합의. FE 목업의 태그 30% 가중치는 실제 후보 태그가 없어서 채택 보류.
+- #3 데이터 이용 범위 확인 전 신규 실데이터 지속 저장 및 캐시 운영을 보류하며 합성 데이터/Mock으로 구현 및 테스트한다.
+
+### 구현 순서 및 합의
+
+- #12 완료/Push 및 PR → #13 절대 페이지 → #24 세션 → #14/#15 평가·태그 → #22 메모 → #23 목표 → #16 완독 통계 → #25 활동 → #17/#18 취향·추천 → #19~21 테스트·연동·배포.
+- #22~25는 시안 호환 MVP 편입 추천 후보로 기존 분류 유지(팀 승인 전 일정 확정 아님).
+- 결정 필요: 세션 자동 완독, 독서 목표 기본값, 취향 분석 대상·최소 평가 수, 메모/목표/활동의 범위, 신상품·장르 필터, 실제 YES24 이용 권한.
