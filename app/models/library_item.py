@@ -27,6 +27,12 @@ class ReadingStatus(str, Enum):
     COMPLETED = "COMPLETED"
 
 
+class ReadingFormat(str, Enum):
+    PAPER = "PAPER"
+    EBOOK = "EBOOK"
+    AUDIOBOOK = "AUDIOBOOK"
+
+
 class LibraryItem(Base):
     __tablename__ = "library_items"
 
@@ -119,6 +125,16 @@ class LibraryItem(Base):
         default=ReadingStatus.WANT_TO_READ,
         server_default="WANT_TO_READ",
         nullable=False,
+    )
+
+    reading_format: Mapped[ReadingFormat | None] = mapped_column(
+        SAEnum(
+            ReadingFormat,
+            name="reading_format",
+            native_enum=True,
+            validate_strings=True,
+        ),
+        nullable=True,
     )
 
     current_page: Mapped[int] = mapped_column(

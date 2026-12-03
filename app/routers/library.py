@@ -25,6 +25,8 @@ from app.schemas.library import (
 from app.schemas.reading_record import (
     ReadingRecordUpdate,
 )
+from app.schemas.reading_format import ReadingFormatUpdate
+from app.services.reading_format import update_reading_format
 from app.schemas.reading_progress import (
     ReadingProgressUpdate,
 )
@@ -215,6 +217,27 @@ async def update_progress(
     ),
 ):
     return await update_reading_progress(
+        db=db,
+        client=client,
+        user_id=current_user.id,
+        item_id=id,
+        request=request,
+    )
+
+
+@router.patch(
+    "/{id}/format",
+    response_model=LibraryItemResponse,
+    summary="독서 형태 수정",
+)
+async def update_format(
+    request: ReadingFormatUpdate,
+    id: int = Path(..., gt=0, le=2**53 - 1, description="내 서재 기록 ID"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    client: Yes24Client = Depends(get_yes24_client),
+):
+    return await update_reading_format(
         db=db,
         client=client,
         user_id=current_user.id,

@@ -8,6 +8,7 @@ from app.models.book import Book
 from app.models.library_item import (
     LibraryItem,
     ReadingStatus,
+    ReadingFormat,
 )
 from app.schemas.library import LibrarySort
 
@@ -69,12 +70,14 @@ async def create_library_item(
     current_page: int,
     started_at: datetime | None,
     finished_at: datetime | None,
+    reading_format: ReadingFormat | None = None,
 ) -> LibraryItem:
 
     item = LibraryItem(
         user_id=user_id,
         book_id=book_id,
         status=status,
+        reading_format=reading_format,
         current_page=current_page,
         started_at=started_at,
         finished_at=finished_at,

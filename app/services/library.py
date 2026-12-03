@@ -89,6 +89,7 @@ def build_library_response(
         id=item.id,
         yes24_item_id=book.yes24_item_id,
         status=item.status,
+        reading_format=item.reading_format,
         current_page=item.current_page,
         total_pages=total_pages,
 
@@ -192,6 +193,7 @@ async def register_library(
             user_id=user_id,
             book_id=book.id,
             status=request.status,
+            reading_format=request.reading_format,
             current_page=current_page,
             started_at=started_at,
             finished_at=finished_at,

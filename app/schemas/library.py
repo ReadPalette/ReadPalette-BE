@@ -8,7 +8,7 @@ from pydantic import (
     field_validator,
 )
 
-from app.models.library_item import ReadingStatus
+from app.models.library_item import ReadingFormat, ReadingStatus
 from app.schemas.book import BookSummary
 
 
@@ -34,6 +34,8 @@ class LibraryCreate(BaseModel):
         ReadingStatus.WANT_TO_READ
     )
 
+    reading_format: ReadingFormat | None = None
+
 
 class TagSummary(BaseModel):
     id: int
@@ -47,6 +49,8 @@ class LibraryItemResponse(BaseModel):
     yes24_item_id: int
 
     status: ReadingStatus
+
+    reading_format: ReadingFormat | None = None
 
     current_page: int = Field(ge=0)
 

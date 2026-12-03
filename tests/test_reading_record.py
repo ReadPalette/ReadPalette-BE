@@ -53,6 +53,7 @@ def make_item(status):
         user_id=USER_ID,
         book_id=1,
         status=status,
+        reading_format="EBOOK",
         current_page=current_page,
         rating=Decimal("4.5"),
         review="기존 독서 감상평",

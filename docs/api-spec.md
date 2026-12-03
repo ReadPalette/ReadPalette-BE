@@ -64,10 +64,11 @@
 
 `LibraryItem`
 ```json
-{"id":1,"yes24_item_id":12345,"status":"READING","current_page":120,"total_pages":300,"progress_percent":40.0,"rating":null,"review":null,"started_at":"2026-12-03T04:00:00Z","finished_at":null,"created_at":"2026-12-03T04:00:00Z","updated_at":"2026-12-03T04:00:00Z","tags":[],"metadata_status":"AVAILABLE","book":{"yes24_item_id":12345,"isbn13":null,"title":"예시 도서","author":"예시 저자","publisher":"예시 출판사","published_date":"2026-01-01","category_name":"국내도서-소설/시/희곡","cover_url":null,"product_url":"https://www.yes24.com/product/goods/12345","source":"YES24"}}
+{"id":1,"yes24_item_id":12345,"status":"READING","reading_format":null,"current_page":120,"total_pages":300,"progress_percent":40.0,"rating":null,"review":null,"started_at":"2026-12-03T04:00:00Z","finished_at":null,"created_at":"2026-12-03T04:00:00Z","updated_at":"2026-12-03T04:00:00Z","tags":[],"metadata_status":"AVAILABLE","book":{"yes24_item_id":12345,"isbn13":null,"title":"예시 도서","author":"예시 저자","publisher":"예시 출판사","published_date":"2026-01-01","category_name":"국내도서-소설/시/희곡","cover_url":null,"product_url":"https://www.yes24.com/product/goods/12345","source":"YES24"}}
 ```
 
 - `book`은 BookSummary 또는 null. `metadata_status`: AVAILABLE/UNAVAILABLE. 외부 조회 실패 시 기록은 유지하고 book=null, total_pages=null. COMPLETED는 progress_percent=100, 그 외 전체 페이지 수 미확인 시 null.
+- reading_format은 PAPER/EBOOK/AUDIOBOOK 또는 null(미지정). 외부 상품 유형과 독립적이다.
 - rating은 JSON number 또는 null. review, started_at, finished_at은 null 가능. tags는 Tag 배열.
 - 페이지 목록: `{"items":[],"page":1,"page_size":20,"total_count":0,"total_pages":0}`. total_pages는 페이지 개수(도서 페이지 수와 문맥으로 구분).
 
@@ -88,6 +89,7 @@
 | PATCH | /library/{id} | O | 200 |
 | DELETE | /library/{id} | O | 204 |
 | PATCH | /library/{id}/progress | O | 200 |
+| PATCH | /library/{id}/format | O | 200 |
 | PUT | /library/{id}/review | O | 200 |
 | GET | /tags | O | 200 |
 | POST | /tags | O | 201 |
@@ -151,8 +153,9 @@ Request body 없음. 200: User, 401: 인증 오류.
 ### POST /library
 Request:
 ```json
-{"yes24_item_id":12345,"status":"WANT_TO_READ"}
+{"yes24_item_id":12345,"status":"WANT_TO_READ","reading_format":"EBOOK"}
 ```
+- reading_format 생략/null은 미지정. PAPER/EBOOK/AUDIOBOOK만 허용. 기존 요청 호환 유지.
 - status 생략 시 WANT_TO_READ. YES24 상세 확인 후 식별자 upsert 및 서재 등록을 한 트랜잭션으로 수행. 기본 current_page=0, 완독 등록 시 알려진 전체 페이지 수 적용. started_at/finished_at은 상태 규칙에 따라 서버 자동 처리.
 - 201: LibraryItem. 중복 409, 도서 없음 404, 입력 오류 422, 외부 오류 502/503.
 
@@ -178,6 +181,16 @@ Request:
 ```
 - READING 상태 전용, 정수 0 이상. 전체 페이지 수가 확인되면 초과 불가. 메타데이터는 조회 성공했으나 pages가 없는 경우 상한 없이 입력 가능. 외부 조회 실패 503. 진행률 100%가 되어도 상태 자동 변경 없음.
 - 200: LibraryItem; 400(상태 오류), 404, 422, 503.
+
+### PATCH /library/{id}/format (#42)
+Request:
+```json
+{"reading_format":"PAPER"}
+```
+- reading_format 키 필수, PAPER/EBOOK/AUDIOBOOK/null 허용. null은 미지정으로 전환. 빈 객체/추가 필드/잘못된 값은 422.
+- 모든 독서 상태에서 수정 가능. 형태만 수정하며 진행률/상태/독서 시작·완독 시각/평가/세션은 유지. 같은 값이면 UPDATE 생략.
+- 200: LibraryItem. JWT 필수, 타 사용자/없는 기록은 404. 메타데이터 조회 장애에도 사용자 기록 저장 유지, book=null 및 metadata_status=UNAVAILABLE 반환.
+- 기존 행은 null. 오디오북 시간 진행률 및 매체별 통계는 별도 범위.
 
 ### PUT /library/{id}/review
 Request:
@@ -261,7 +274,7 @@ Request: `{"tag_ids":[1,2]}`
 - YES24 FAQ: https://developers.yes24.com/support/faq
 - YES24 개발자 문서: https://developers.yes24.com/docs
 - 외부 API 키는 서버 전용. CORS는 로컬 FE origin `http://localhost:3000` 및 배포 FE origin을 환경변수로 허용한다.
-- §2의 22개 API는 전체 계획이며 현재 develop에는 회원가입/로그인/내 정보, 도서 검색·상세·카테고리·베스트셀러, 서재 등록·목록·상세가 구현됨(10개). PATCH/DELETE는 #12 로컬 완료 보고, 원격 신규 커밋 미확인. 나머지는 계획. 실제 구현 및 통합 검증은 각 Issue에서 확인한다.
+- §2의 23개 API는 기존 계획 22개와 #42 독서 형태 수정 1개를 포함한다. #42 작업 시작 기준 develop에는 인증·도서·서재·상태·삭제·진행률·일일 세션 총 14개가 구현되어 있다. #42 병합 시 15개가 된다(헬스체크 제외). 나머지는 계획. 실제 구현 및 통합 검증은 각 Issue에서 확인한다.
 
 
 ## 11. v0.2 FE v3 대응 확장 계약 제안 (합의 대기)
@@ -282,7 +295,7 @@ Request: `{"tag_ids":[1,2]}`
 | PATCH | /library/{id}/notes/{note_id} | 200 | #22 |
 | DELETE | /library/{id}/notes/{note_id} | 204 | #22 |
 
-기존 22개 + 신규 9개 = 31개 계획(합의 전 확정 아님). 검색 장르 필터 및 신상품 별도 endpoint는 지원 범위 확인 전 추가하지 않는다.
+기존 22개 + #42 독서 형태 수정 1개 + 확장 9개 = 총 32개 계획(미구현 계약은 합의 전 확정 아님). 검색 장르 필터 및 신상품 별도 endpoint는 지원 범위 확인 전 추가하지 않는다.
 
 ### 11.2 연간 독서 목표 / 올해의 책장 (#23)
 

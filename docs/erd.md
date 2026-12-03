@@ -39,6 +39,7 @@ erDiagram
         BIGINT user_id FK
         BIGINT book_id FK
         ENUM status
+        ENUM reading_format
         INT current_page
         DECIMAL rating
         TEXT review
@@ -96,6 +97,7 @@ erDiagram
 | user_id | BIGINT UNSIGNED | N | FK users.id | 소유자 |
 | book_id | BIGINT UNSIGNED | N | FK books.id | 내부 도서 ID |
 | status | ENUM('WANT_TO_READ','READING','COMPLETED') | N | WANT_TO_READ | 독서 상태 |
+| reading_format | ENUM(PAPER,EBOOK,AUDIOBOOK) | Y | NULL | 사용자가 선택한 독서 형태 (#42) |
 | current_page | INT UNSIGNED | N | 0 | 사용자가 읽은 페이지 |
 | rating | DECIMAL(2,1) | Y | 0.5~5.0, 0.5 간격 | 사용자 별점 |
 | review | TEXT | Y | 최대 2000자 (API 검증) | 사용자 감상평 |
