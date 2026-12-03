@@ -6,7 +6,7 @@ from app.core.database import close_db
 from app.core.exceptions import (
     register_exception_handlers,
 )
-from app.routers import auth, health
+from app.routers import auth, health, users
 
 
 @asynccontextmanager
@@ -29,6 +29,7 @@ register_exception_handlers(app)
 
 app.include_router(health.router)
 app.include_router(auth.router)
+app.include_router(users.router)
 
 
 @app.get("/", tags=["Health"])
