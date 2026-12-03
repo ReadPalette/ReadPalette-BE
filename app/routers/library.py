@@ -25,6 +25,9 @@ from app.schemas.library import (
 from app.schemas.reading_record import (
     ReadingRecordUpdate,
 )
+from app.schemas.reading_progress import (
+    ReadingProgressUpdate,
+)
 from app.services.library import (
     register_library,
     get_library_item,
@@ -33,6 +36,9 @@ from app.services.library import (
 from app.services.reading_record import (
     update_reading_record,
     delete_reading_record,
+)
+from app.services.reading_progress import (
+    update_reading_progress,
 )
 
 
@@ -177,6 +183,38 @@ async def update(
     ),
 ):
     return await update_reading_record(
+        db=db,
+        client=client,
+        user_id=current_user.id,
+        item_id=id,
+        request=request,
+    )
+
+
+@router.patch(
+    "/{id}/progress",
+    response_model=LibraryItemResponse,
+    summary="독서 진행률 수정",
+)
+async def update_progress(
+    request: ReadingProgressUpdate,
+    id: int = Path(
+        ...,
+        gt=0,
+        le=2**53 - 1,
+        description="내 서재 기록 ID",
+    ),
+    current_user: User = Depends(
+        get_current_user
+    ),
+    db: AsyncSession = Depends(
+        get_db
+    ),
+    client: Yes24Client = Depends(
+        get_yes24_client
+    ),
+):
+    return await update_reading_progress(
         db=db,
         client=client,
         user_id=current_user.id,
