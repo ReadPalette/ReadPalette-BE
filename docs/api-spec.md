@@ -275,7 +275,7 @@ Request: `{"tag_ids":[1,2]}`
 - YES24 FAQ: https://developers.yes24.com/support/faq
 - YES24 개발자 문서: https://developers.yes24.com/docs
 - 외부 API 키는 서버 전용. CORS는 로컬 FE origin `http://localhost:3000` 및 배포 FE origin을 환경변수로 허용한다.
-- §2의 23개 API는 기존 계획 22개와 #42 독서 형태 수정 1개를 포함한다. #15 작업 시작 기준 develop에는 총 16개 API가 구현되어 있다(헬스체크 제외). 태그 4개 병합 시 20개. 나머지는 계획. 실제 구현 및 통합 검증은 각 Issue에서 확인한다.
+- §2의 23개 API 및 §11 확장 9개 중 #16 작업 시작 기준 총 20개 구현(헬스체크 제외). 월별/연간/요약 3개 병합 시 23/32개. 나머지는 계획. 실제 통합 검증은 각 Issue에서 확인한다.
 
 
 ## 11. v0.2 FE v3 대응 확장 계약 제안 (합의 대기)
@@ -309,7 +309,7 @@ GET /goals/yearly?year=2026 (year 생략 시 현재 KST 연도, 범위 1900~9998
 - 미설정 시 target_count=null, achievement_percent=null. 완료 수는 기존 yearly 통계와 동일한 현재 COMPLETED 기준.
 - PUT /goals/yearly/{year} 요청: {"target_count":12}. 엄격한 정수 1~365, 경로 연도 범위 동일, upsert, 응답은 위 Goal 형식. 200, 422.
 - 목표 초과 시 achievement_percent는 100 초과 가능. 책장 칸 채움은 FE가 목표/완독 수를 이용하여 구성한다.
-- 올해 완독 도서 목록은 GET /library?status=COMPLETED&finished_year=2026&sort=finished_desc&page=1&page_size=50로 별도 페이지네이션 조회. 기존 목록에 finished_year(1900~9998), finished_month(1~12, year 필수) 선택 필터를 추가 제안. 필터 사용 시 COMPLETED인 행만 반환, 다른 status를 명시하면 422. KST 기간 반개구간을 UTC로 변환. FE는 필요한 페이지를 추가 조회하고 책장 순서를 finished_at 오름차순으로 표시. book=null일 때 제목 없이 안전하게 표시.
+- 올해 완독 도서 목록은 GET /library?status=COMPLETED&finished_year=2026&sort=finished_desc&page=1&page_size=50로 별도 페이지네이션 조회. 기존 목록에 finished_year(1900~9998), finished_month(1~12, year 필수) 선택 필터 지원(#16). 필터 사용 시 COMPLETED인 행만 반환, 다른 status를 명시하면 422. KST 기간 반개구간을 UTC로 변환. FE는 필요한 페이지를 추가 조회하고 책장 순서를 finished_at 오름차순으로 표시. book=null일 때 제목 없이 안전하게 표시.
 
 ### 11.3 독서 진행률과 일일 기록 (#13/#24)
 
@@ -343,7 +343,7 @@ GET /statistics/summary
 ```
 - 현재 서재 전체 기준 상태별 권수, 별점 있는 기록 수와 평균(소수점 2자리; 없으면 null). 취향 분석 rated_count(완독 기준)와 다름. 외부 도서 조회 없이 계산.
 - 홈의 읽는 중 도서는 GET /library?status=READING, 연간 완독 권수는 GET /statistics/yearly, 목표는 GET /goals/yearly, 추천은 GET /recommendations 사용. 부분 실패 시 해당 섹션만 안내; 시안처럼 모든 호출을 하나의 성공 조건으로 묶지 않음.
-- 기존 월별/연간 통계 응답 형식은 유지.
+- 기존 월별/연간 통계 응답 형식은 유지. #16은 KST(서비스 고정 UTC+09:00) 경계, 빈 날짜/월 0, 전체 서재 평균은 소수점 둘째 자리 ROUND_HALF_UP. 과거 상태 변경/삭제에 따라 통계도 변경된다. 장르 집계는 #17, 목표/활동은 #23/#25.
 
 ### 11.5 인상 깊은 문장 / 메모 (#22)
 

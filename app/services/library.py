@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.yes24 import Yes24Client
 from app.core.exceptions import AppException
+from app.core.reading_dates import period_bounds
 from app.cruds import library as crud
 from app.cruds import tag as tag_crud
 from app.models.base import utc_now
@@ -271,7 +272,18 @@ async def get_library_list(
     page_size: int,
     sort: LibrarySort,
     tag_id: int | None = None,
+    finished_year: int | None = None,
+    finished_month: int | None = None,
 ) -> LibraryListResponse:
+
+    period_kwargs = {}
+    if finished_month is not None and finished_year is None:
+        raise AppException(status_code=422, code="VALIDATION_ERROR", message="완독 월 필터에는 연도가 필요합니다.")
+    if finished_year is not None:
+        if status not in (None, ReadingStatus.COMPLETED):
+            raise AppException(status_code=422, code="VALIDATION_ERROR", message="완독 기간은 COMPLETED 상태에서만 조회할 수 있습니다.")
+        status = ReadingStatus.COMPLETED
+        period_kwargs["finished_range"] = period_bounds(finished_year, finished_month)
 
     if tag_id is not None and await tag_crud.get_owned_tag(db=db, user_id=user_id, tag_id=tag_id) is None:
         raise AppException(status_code=404, code="NOT_FOUND", message="태그를 찾을 수 없습니다.")
@@ -285,6 +297,7 @@ async def get_library_list(
             page_size=page_size,
             sort=sort,
             tag_id=tag_id,
+            **period_kwargs,
         )
     )
 
