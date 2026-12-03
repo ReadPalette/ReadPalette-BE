@@ -33,7 +33,7 @@
 | Parameter | Value |
 |---|---|
 | query | 검색어 |
-| category | BOOK |
+| category | BOOK, EBOOK (개별 요청) |
 | page | 페이지 번호 |
 | pageSize | 페이지당 조회 개수 |
 | detail | N |
@@ -153,3 +153,18 @@
 - https://developers.yes24.com/support/faq
 - https://developers.yes24.com/docs/error-codes
 - https://developers.yes24.com/support/terms
+
+## 10. 통합 검색 실제 검증 (#41)
+
+| 검색어 | HTTP | 전체 결과 | 전체 페이지 |
+|---|---|---|---|
+| 삼체 | 200 | 39 | 4 |
+| 해리포터 | 200 | 614 | 62 |
+| 클린 코드 | 200 | 71 | 8 |
+
+- page_size=10 기준
+- 종이책 및 전자책 검색 결과 반환 확인
+- ebook/eBook 카테고리 대소문자 혼용 확인
+- 추가 페이지네이션 및 전자책 상세 테스트 완료 사용자 보고
+- 검색 결과를 영구 저장하거나 캐싱하지 않음
+- 전체 검색어에 대한 상품 ID 중복 부재는 미확인
