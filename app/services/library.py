@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clients.yes24 import Yes24Client
 from app.core.exceptions import AppException
 from app.cruds import library as crud
+from app.cruds import tag as tag_crud
 from app.models.base import utc_now
 from app.models.book import Book
 from app.models.library_item import (
@@ -21,6 +22,7 @@ from app.schemas.library import (
     LibraryItemResponse,
     LibraryListResponse,
     LibrarySort,
+    TagSummary,
 )
 from app.services.book import (
     get_book_detail,
@@ -69,6 +71,7 @@ def build_library_response(
     item: LibraryItem,
     book: Book,
     detail: BookDetail | None,
+    tags: list[TagSummary] | None = None,
 ) -> LibraryItemResponse:
 
     total_pages = (
@@ -111,7 +114,7 @@ def build_library_response(
         created_at=item.created_at,
         updated_at=item.updated_at,
 
-        tags=[],
+        tags=tags if tags is not None else [TagSummary.model_validate(t, from_attributes=True) for t in item.tags],
 
         metadata_status=(
             "AVAILABLE"
@@ -267,7 +270,11 @@ async def get_library_list(
     page: int,
     page_size: int,
     sort: LibrarySort,
+    tag_id: int | None = None,
 ) -> LibraryListResponse:
+
+    if tag_id is not None and await tag_crud.get_owned_tag(db=db, user_id=user_id, tag_id=tag_id) is None:
+        raise AppException(status_code=404, code="NOT_FOUND", message="태그를 찾을 수 없습니다.")
 
     rows, total_count = (
         await crud.list_owned_items(
@@ -277,6 +284,7 @@ async def get_library_list(
             page=page,
             page_size=page_size,
             sort=sort,
+            tag_id=tag_id,
         )
     )
 

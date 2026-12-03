@@ -12,7 +12,6 @@ from app.clients.yes24 import (
     get_yes24_client,
 )
 from app.core.database import get_db
-from app.core.exceptions import AppException
 from app.dependencies.auth import get_current_user
 from app.models.user import User
 from app.models.library_item import ReadingStatus
@@ -29,6 +28,8 @@ from app.schemas.reading_format import ReadingFormatUpdate
 from app.services.reading_format import update_reading_format
 from app.schemas.reading_review import ReadingReviewUpdate
 from app.services.reading_review import update_reading_review
+from app.schemas.tag import LibraryTagsUpdate
+from app.services.tag import set_library_tags
 from app.schemas.reading_progress import (
     ReadingProgressUpdate,
 )
@@ -103,7 +104,7 @@ async def list_items(
         default=None,
         gt=0,
         le=2**53 - 1,
-        description="태그 필터는 Issue #15에서 지원 예정",
+        description="내 태그 ID 필터",
     ),
     current_user: User = Depends(
         get_current_user
@@ -115,13 +116,6 @@ async def list_items(
         get_yes24_client
     ),
 ):
-    if tag_id is not None:
-        raise AppException(
-            status_code=422,
-            code="VALIDATION_ERROR",
-            message="태그 필터는 아직 지원하지 않습니다.",
-        )
-
     return await get_library_list(
         db=db,
         client=client,
@@ -130,6 +124,7 @@ async def list_items(
         page=page,
         page_size=page_size,
         sort=sort,
+        tag_id=tag_id,
     )
 
 
@@ -267,6 +262,19 @@ async def update_review(
         item_id=id,
         request=request,
     )
+
+
+@router.put(
+    "/{id}/tags", response_model=LibraryItemResponse, summary="서재 도서 태그 전체 교체",
+)
+async def set_tags(
+    request: LibraryTagsUpdate,
+    id: int = Path(..., gt=0, le=2**53 - 1, description="내 서재 기록 ID"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    client: Yes24Client = Depends(get_yes24_client),
+):
+    return await set_library_tags(db=db, client=client, user_id=current_user.id, item_id=id, request=request)
 
 
 @router.delete(

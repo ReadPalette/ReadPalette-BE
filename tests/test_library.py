@@ -62,6 +62,7 @@ def make_library_item(
         book_id=1,
         status=status,
         reading_format=reading_format,
+        tags=[],
         current_page=current_page,
         started_at=started_at,
         finished_at=finished_at,
@@ -435,20 +436,16 @@ def test_library_list(library_client):
         page=1,
         page_size=5,
         sort="created_desc",
+        tag_id=None,
     )
 
 
-def test_library_tag_filter_not_supported(
-    library_client,
-):
+def test_library_tag_filter_not_owned(library_client, monkeypatch):
     client, _ = library_client
-
-    response = client.get(
-        LIBRARY_URL,
-        params={"tag_id": 1},
-    )
-
-    assert response.status_code == 422
+    monkeypatch.setattr(service.tag_crud, "get_owned_tag", AsyncMock(return_value=None))
+    response = client.get(LIBRARY_URL, params={"tag_id": 1})
+    assert response.status_code == 404
+    service.crud.list_owned_items.assert_not_awaited()
 
 
 def test_register_duplicate_race(library_client):

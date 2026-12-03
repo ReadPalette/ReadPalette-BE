@@ -212,14 +212,14 @@ Request:
 
 ### POST /tags
 Request: `{"name":"SF"}`
-- trim 후 1~50자. 201: Tag. 중복 409, 형식 오류 422.
+- trim 후 1~50자 문자열. 같은 사용자의 이름은 MySQL utf8mb4_unicode_ci 기준으로 중복 금지(대소문자 등 collation 규칙 적용). 201: Tag. 중복 409 TAG_ALREADY_EXISTS, 형식 오류 422.
 
 ### DELETE /tags/{id}
 - 태그 및 해당 연결만 삭제. 204 body 없음; 404.
 
 ### PUT /library/{id}/tags
 Request: `{"tag_ids":[1,2]}`
-- 기존 연결 전체 교체. 빈 배열은 모든 연결 해제. 양의 정수 배열, 중복 금지, 도서당 최대 20개. 소유권을 모든 ID에 대해 검증하고 원자적으로 반영.
+- 기존 연결 전체 교체. 빈 배열은 모든 연결 해제. 엄격한 양의 정수 배열(안전 정수 범위), 중복 금지, 도서당 최대 20개. 소유권을 모든 ID에 대해 검증하고 원자적으로 반영. 교체 요청 성공 시 서재 updated_at 갱신. 모든 LibraryItem 응답은 실제 연결 태그를 이름 ASC/id ASC 순으로 반환하며 외부 메타데이터 실패 시에도 유지. 잠금 충돌은 503 SERVICE_UNAVAILABLE 및 Retry-After: 1.
 - 200: LibraryItem; 404(서재/태그 없음 또는 타인 소유), 422. 일부만 저장하지 않는다.
 
 ## 7. 통계 (Issue #16~17)
@@ -275,7 +275,7 @@ Request: `{"tag_ids":[1,2]}`
 - YES24 FAQ: https://developers.yes24.com/support/faq
 - YES24 개발자 문서: https://developers.yes24.com/docs
 - 외부 API 키는 서버 전용. CORS는 로컬 FE origin `http://localhost:3000` 및 배포 FE origin을 환경변수로 허용한다.
-- §2의 23개 API는 기존 계획 22개와 #42 독서 형태 수정 1개를 포함한다. #14 작업 시작 기준 develop에는 인증·도서·서재·상태·삭제·진행률·일일 세션·독서 형태 수정 총 15개가 구현되어 있다. #14 병합 시 16개가 된다(헬스체크 제외). 나머지는 계획. 실제 구현 및 통합 검증은 각 Issue에서 확인한다.
+- §2의 23개 API는 기존 계획 22개와 #42 독서 형태 수정 1개를 포함한다. #15 작업 시작 기준 develop에는 총 16개 API가 구현되어 있다(헬스체크 제외). 태그 4개 병합 시 20개. 나머지는 계획. 실제 구현 및 통합 검증은 각 Issue에서 확인한다.
 
 
 ## 11. v0.2 FE v3 대응 확장 계약 제안 (합의 대기)

@@ -42,6 +42,13 @@ class TagSummary(BaseModel):
     name: str
     created_at: datetime
 
+    @field_validator("created_at")
+    @classmethod
+    def normalize_created_at(cls, value):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
 
 class LibraryItemResponse(BaseModel):
     id: int
