@@ -15,7 +15,9 @@ dependencies = [
     "httpx (>=0.29.0,<0.30.0)",
     "pydantic-settings (>=2.16.3,<3.0.0)",
     "alembic (>=1.20.1,<2.0.0)",
-    "pymysql[rsa] (>=1.2.4,<2.0.0)"
+    "pymysql[rsa] (>=1.2.4,<2.0.0)",
+    "pwdlib[argon2] (>=0.4.2,<0.5.0)",
+    "email-validator (>=2.4.0,<3.0.0)"
 ]
 
 

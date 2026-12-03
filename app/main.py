@@ -3,13 +3,18 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.core.database import close_db
-from app.routers import health
+from app.core.exceptions import (
+    register_exception_handlers,
+)
+from app.routers import auth, health
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    yield
-    await close_db()
+    try:
+        yield
+    finally:
+        await close_db()
 
 
 app = FastAPI(
@@ -20,7 +25,10 @@ app = FastAPI(
 )
 
 
+register_exception_handlers(app)
+
 app.include_router(health.router)
+app.include_router(auth.router)
 
 
 @app.get("/", tags=["Health"])
