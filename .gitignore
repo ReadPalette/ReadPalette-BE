@@ -222,4 +222,16 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+# IDE
 .idea/
+
+# Poetry local configuration
+poetry.toml
+
+# macOS
+.DS_Store
+
+# Environment variables
+.env
+.env.*
+!.env.example
