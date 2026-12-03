@@ -21,3 +21,67 @@ FastAPI 백엔드 · Python 3.11, Poetry, SQLAlchemy, MySQL, aiomysql, httpx, py
 
 ## 관련 저장소
 - [ReadPalette-FE](https://github.com/mxxxdxxx/ReadPalette-FE)
+
+## 개발 환경
+
+- Python 3.11
+- FastAPI
+- Poetry
+- SQLAlchemy
+- MySQL
+- aiomysql
+- httpx
+- Docker Compose
+- pytest
+
+## 로컬 개발 환경 설정
+
+### 1. Repository Clone
+
+```bash
+git clone https://github.com/mxxxdxxx/ReadPalette-BE.git
+cd ReadPalette-BE
+```
+
+### 2. 가상환경 설정
+
+```bash
+poetry config virtualenvs.in-project true --local
+poetry env use python3.11
+poetry install
+```
+
+### 3. FastAPI 서버 실행
+
+```bash
+poetry run uvicorn app.main:app --reload
+```
+
+### 4. API 문서
+
+- Swagger UI: http://localhost:8000/docs
+- ReDoc: http://localhost:8000/redoc
+- Health Check: http://localhost:8000/health
+
+
+### 5. 테스트 실행
+
+```bash
+poetry run python -m pytest -v
+```
+
+## 디렉터리 구조
+
+```text
+app/
+├── core/       # 환경변수 및 보안 설정
+├── routers/    # API 라우터
+├── schemas/    # 요청 및 응답 스키마
+├── models/     # 데이터베이스 모델
+├── cruds/      # 데이터베이스 조작
+├── services/   # 비즈니스 로직
+└── main.py     # FastAPI 진입점
+
+tests/          # 테스트 코드
+```
+
