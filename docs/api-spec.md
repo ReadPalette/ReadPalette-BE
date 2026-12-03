@@ -197,7 +197,8 @@ Request:
 ```json
 {"rating":4.5,"review":"독서 감상평"}
 ```
-- rating/review 키 둘 다 필수, 각 null 허용(삭제). rating 0.5~5.0, 0.5점 간격. review 최대 2000자. 독서 상태 무관.
+- rating/review 키 둘 다 필수, 각 null 허용(삭제). rating은 JSON number 0.5~5.0, 0.5점 간격만 허용(문자열, boolean 금지). review는 문자열 최대 2000자, 원문 유지(빈 문자열 허용, 삭제는 null). 독서 상태 무관. 다른 필드 변경 금지.
+- 동일 평가 재요청은 UPDATE 생략. DB 저장 후 선택적으로 메타데이터를 조회하며 YES24 조회 실패에도 평가가 저장되고 200 LibraryItem(book=null, metadata_status=UNAVAILABLE)이 반환된다.
 - 200: LibraryItem; 404/422.
 
 ### DELETE /library/{id}
@@ -274,7 +275,7 @@ Request: `{"tag_ids":[1,2]}`
 - YES24 FAQ: https://developers.yes24.com/support/faq
 - YES24 개발자 문서: https://developers.yes24.com/docs
 - 외부 API 키는 서버 전용. CORS는 로컬 FE origin `http://localhost:3000` 및 배포 FE origin을 환경변수로 허용한다.
-- §2의 23개 API는 기존 계획 22개와 #42 독서 형태 수정 1개를 포함한다. #42 작업 시작 기준 develop에는 인증·도서·서재·상태·삭제·진행률·일일 세션 총 14개가 구현되어 있다. #42 병합 시 15개가 된다(헬스체크 제외). 나머지는 계획. 실제 구현 및 통합 검증은 각 Issue에서 확인한다.
+- §2의 23개 API는 기존 계획 22개와 #42 독서 형태 수정 1개를 포함한다. #14 작업 시작 기준 develop에는 인증·도서·서재·상태·삭제·진행률·일일 세션·독서 형태 수정 총 15개가 구현되어 있다. #14 병합 시 16개가 된다(헬스체크 제외). 나머지는 계획. 실제 구현 및 통합 검증은 각 Issue에서 확인한다.
 
 
 ## 11. v0.2 FE v3 대응 확장 계약 제안 (합의 대기)

@@ -27,6 +27,8 @@ from app.schemas.reading_record import (
 )
 from app.schemas.reading_format import ReadingFormatUpdate
 from app.services.reading_format import update_reading_format
+from app.schemas.reading_review import ReadingReviewUpdate
+from app.services.reading_review import update_reading_review
 from app.schemas.reading_progress import (
     ReadingProgressUpdate,
 )
@@ -238,6 +240,27 @@ async def update_format(
     client: Yes24Client = Depends(get_yes24_client),
 ):
     return await update_reading_format(
+        db=db,
+        client=client,
+        user_id=current_user.id,
+        item_id=id,
+        request=request,
+    )
+
+
+@router.put(
+    "/{id}/review",
+    response_model=LibraryItemResponse,
+    summary="별점 및 감상평 수정",
+)
+async def update_review(
+    request: ReadingReviewUpdate,
+    id: int = Path(..., gt=0, le=2**53 - 1, description="내 서재 기록 ID"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    client: Yes24Client = Depends(get_yes24_client),
+):
+    return await update_reading_review(
         db=db,
         client=client,
         user_id=current_user.id,
