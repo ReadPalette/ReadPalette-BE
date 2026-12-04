@@ -243,13 +243,13 @@ Request: `{"tag_ids":[1,2]}`
 ```
 
 ### GET /statistics/preferences
-- 현재 COMPLETED 기록 전체 기준. 대분류별 권수 및 비율, 태그 연결별 횟수 및 비율. 비율은 0~100 범위 소수점 1자리 반올림, 합계 반올림 오차 가능. 태그 분모는 연결 수, 카테고리 분모는 완독 수. 외부 조회 실패는 UNKNOWN, partial=true.
+- JWT 필수. 현재 COMPLETED인 본인 서재 전체를 집계한다. 완독 권수가 카테고리 비율의 분모다. 태그 비율의 분모는 완독 도서에 연결된 본인 태그의 총 연결 수다. 태그가 여러 개면 각각 세며, 태그가 없는 도서는 태그 분모에 포함하지 않는다.
 - 200 예시:
 ```json
-{"completed_count":2,"tag_assignment_count":3,"partial":false,"categories":[{"name":"소설/시/희곡","count":2,"percentage":100.0}],"tags":[{"id":1,"name":"SF","count":2,"percentage":66.7},{"id":2,"name":"추리","count":1,"percentage":33.3}]}
+{"completed_count":2,"rated_count":1,"tag_assignment_count":3,"partial":false,"categories":[{"name":"소설/시/희곡","count":2,"percentage":100.0,"rated_count":1,"avg_rating":4.5,"score":88.9}],"tags":[{"id":1,"name":"SF","count":2,"percentage":66.7,"rated_count":1,"avg_rating":4.5,"score":88.9},{"id":2,"name":"추리","count":1,"percentage":33.3,"rated_count":0,"avg_rating":null,"score":null}]}
 ```
-- 집계 대상이 없으면 completed_count=0, tag_assignment_count=0, partial=false, categories=[], tags=[]. count DESC, name ASC 정렬.
-- FE는 category_name/분류 관련 도서 정보 화면에 YES24 출처를 표시하고 개별 상품을 표시할 경우 해당 링크를 제공한다.
+- 완독이 없으면 모든 수치는 0, `partial=false`, `categories=[]`, `tags=[]`다. 두 배열은 `count DESC, name ASC`로 정렬된다. 조회 실패와 별점 계산 정책은 §11.6을 참고한다.
+- FE는 분류 관련 도서 정보 화면에 YES24 출처를 표시하고 개별 상품을 표시할 때 해당 링크를 제공한다.
 
 ## 8. 추천 (Issue #18)
 
@@ -368,16 +368,13 @@ POST /library/{id}/notes
 - DELETE 동일 경로: 204 body 없음. 모든 메모 API 소유권 및 서재/메모 일치 검증, 404, 입력 오류 422. 서재 삭제 시 메모 cascade.
 - 홈 문장 모아보기는 필요한 서재 메모 목록을 조회하는 방식으로 우선 구현(전체 메모 endpoint 후순위). LibraryItem 응답에 메모 배열을 강제로 추가하지 않는다.
 
-### 11.6 취향 분석 확장 (#17)
+### 11.6 취향 분석 집계 정책 (#17 구현)
 
-기존 GET /statistics/preferences의 completed_count, tag_assignment_count, partial, categories, tags 및 기존 count/percentage 필드 유지. 추가: 전체 rated_count와 각 그룹 rated_count, avg_rating, score.
-
-```json
-{"completed_count":4,"rated_count":3,"tag_assignment_count":5,"partial":false,"categories":[{"name":"소설/시/희곡","count":4,"percentage":100.0,"rated_count":3,"avg_rating":4.5,"score":88.9}],"tags":[{"id":1,"name":"SF","count":3,"percentage":60.0,"rated_count":2,"avg_rating":4.5,"score":88.9}]}
-```
-- 기존 COMPLETED 기준 유지 제안. FE 시안은 READING 또는 평가된 WANT도 포함하므로 합의 필요. 평균은 유효 별점만 집계, 미평가 그룹 avg_rating=null, score=null. score=round((반올림 전 평균-0.5)/4.5*100,1). 평균 표시 소수점 2자리.
-- 기존 배열 정렬(count DESC,name ASC) 유지; FE에서 선호도 순 정렬 시 score null 및 UNKNOWN 제외 또는 별도 표시. rated_count 3 미만은 데이터 부족 안내, API는 빈 배열 포함 정상 200. 평가 3권 기준은 제안.
-- 외부 메타데이터 실패 카테고리는 UNKNOWN 및 partial=true; 완독 수와 사용자 태그/별점 집계를 누락하지 않는다. score는 사용자 선호도 환산값, 확률 아님.
+- 카테고리는 YES24 상세의 `goodsSortNm`을 사용한다. `국내도서` 또는 대소문자를 무시한 `eBook` 접두사 뒤에서 확인되는 첫 분류를 사용하고, 공백과 대소문자 차이를 정규화해 동일 분류를 묶는다. 세부 장르와 카테고리 ID는 추정하지 않는다.
+- 카테고리가 없거나 분류할 수 없거나 YES24 상세가 404·502·503으로 실패하면 `UNKNOWN`으로 집계하고 `partial=true`로 표시한다. 외부 조회가 모두 실패해도 완독 수, 태그와 별점 집계를 포함해 200을 반환한다. `UNKNOWN`은 카테고리 분포와 평가에 포함하고 향후 추천의 선호 장르 후보에서는 제외한다.
+- 전체 및 그룹별 `rated_count`는 별점이 null이 아닌 완독 도서 수다. 그룹 `avg_rating`은 소수점 둘째 자리, 비율과 점수는 소수점 첫째 자리까지 ROUND_HALF_UP을 적용한다. 반올림 때문에 비율의 합계는 100과 차이가 날 수 있다.
+- `score`는 반올림 전 평균을 사용해 `(평균 - 0.5) / 4.5 × 100`으로 계산한 0~100의 환산값이다. 평가 없는 그룹의 평균과 점수는 null이다. 평가가 3권 미만이어도 API는 계산 가능한 점수를 반환하며, 데이터 부족 안내와 표시 여부는 FE에서 처리한다.
+- DB 읽기 트랜잭션을 마친 뒤 상품별로 요청당 한 번, 최대 4개를 동시에 조회한다. 외부 메타데이터는 영구 저장하거나 요청 간 캐싱하지 않는다.
 
 ### 11.7 추천 확장 (#18)
 
