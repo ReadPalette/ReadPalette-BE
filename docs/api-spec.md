@@ -74,7 +74,7 @@
 
 ## 2. Endpoint 요약
 
-업무 API 32개가 모두 구현됐다. 헬스체크는 이 목록에서 제외한다.
+업무 API 33개가 구현됐다. 헬스체크는 이 목록에서 제외한다.
 
 | Method | Path | 인증 | 성공 |
 |---|---|---|---|
@@ -89,6 +89,7 @@
 | POST | /library | O | 201 |
 | GET | /library/{id} | O | 200 |
 | PATCH | /library/{id} | O | 200 |
+| PATCH | /library/{id}/reading-period | O | 200 |
 | DELETE | /library/{id} | O | 204 |
 | GET | /library/{id}/notes | O | 200 |
 | POST | /library/{id}/notes | O | 201 |
@@ -185,6 +186,27 @@ Request:
 - 허용 필드는 status만. 시작/완독 시각 자동 처리. 상세 상태 규칙은 ERD 참고. 동일 상태 변경은 멱등적으로 유지. 외부 조회가 필요한 상태 변경(완독)에서 실패 시 503.
 - 200: LibraryItem; 404/422/503. 완독에 필요한 외부 조회 중 DB 잠금을 해제하며 저장 전에 소유권, 상품과 상태를 재확인한다.
 
+### PATCH /library/{id}/reading-period (Issue #54)
+
+JWT로 인증된 본인 서재의 시작일과 완독일을 수정한다. 아래는 두 날짜를 함께 바꾸는 요청이다.
+
+```json
+{"started_date":"2025-08-01","finished_date":"2025-08-20"}
+```
+
+| 현재 상태 | started_date | finished_date |
+|---|---|---|
+| WANT_TO_READ | 불가 | 불가 |
+| READING | 가능 | 불가 |
+| COMPLETED | 가능 | 가능 |
+
+- 필드 하나 이상을, 실제 존재하는 `YYYY-MM-DD` 문자열로 보낸다. 두 필드를 바꾸려면 한 요청에 함께 보낸다. 생략한 필드와 기존 값의 KST 날짜를 다시 보낸 필드는 원래 시각을 유지한다. null, 빈 객체, 추가 필드는 422다.
+- 날짜는 서비스 KST(UTC+09:00) 기준이다. 변경한 날짜는 해당 KST 날짜의 00:00을 UTC로 변환해 저장한다. 변경한 완독일이 보존된 시작일과 같은 KST 날짜인데 자정이 시작 시각보다 이르면, 완독 시각은 보존된 시작 시각과 같은 값으로 저장한다. 이는 날짜 입력을 표현하기 위한 정규화다.
+- 오늘 이후 날짜, 변경 시 UTC 저장 범위를 벗어나는 날짜(KST 1000-01-02 이전), 생략 필드를 포함해 시작보다 앞선 완독 시각 또는 서버 현재 시각보다 미래인 최종 시각은 422다. 시작일과 완독일이 같은 날짜는 허용한다.
+- 200 응답은 기존 LibraryItem이다. `started_at`과 `finished_at`은 기존 UTC ISO 8601 Z 형식을 유지한다. 동일 날짜 재요청은 DB UPDATE를 생략해 updated_at도 유지한다. 상태 위반은 400 BAD_REQUEST, 인증 오류는 401, 없는 서재 또는 타인 서재는 404다. 날짜 검증 오류는 공통 422 VALIDATION_ERROR 형식이다.
+- 완독 기간 필터, 월별·연간 완독 집계 및 연간 목표 달성률은 수정된 finished_at을 즉시 사용한다. 일별 독서 세션과 활동 기록은 보존된다.
+- FE는 응답 시각에서 KST 날짜를 구해 입력 폼에 표시하고, 변경한 날짜만 날짜 문자열로 보낸다. 저장 후 서재 상세·목록·완독 기간 필터와 통계·목표를 다시 조회한다. 도서 메타데이터 조회 실패에도 수정은 저장되며 기존 부분 실패 응답(`book=null`, `metadata_status=UNAVAILABLE`)을 사용한다.
+
 ### PATCH /library/{id}/progress
 Request:
 ```json
@@ -274,7 +296,8 @@ Request: `{"tag_ids":[1,2]}`
 
 FE develop `298c573`의 API 호출 코드, 타입, 화면 및 기능 플래그 확인 기준이다.
 
-- [x] 업무 API 32개의 경로와 메서드, snake_case 및 공통 오류 형식 대조
+- [x] 기존 업무 API 32개의 경로와 메서드, snake_case 및 공통 오류 형식 대조
+- [ ] #54 독서 기간 수정은 [FE Issue #27](https://github.com/mxxxdxxx/ReadPalette-FE/issues/27)에서 연동·브라우저 검증
 - [x] Bearer 토큰 전달, 인증 요청의 401 처리, 204 빈 응답 처리 확인
 - [x] 태그·별점·독서 형태·세션, 월별·연간 통계·summary·완독 기간 필터가 FE 코드에 반영됨
 - [x] 검색·서재 화면에서 YES24 상품 링크 및 서재 메타데이터 조회 실패 표시 확인

@@ -18,7 +18,7 @@ def test_documented_business_routes_match_openapi():
         for path, operations in spec["paths"].items() if path.startswith("/api/v1/")
         for method, operation in operations.items()
     }
-    assert len(rows) == len(expected) == 32
+    assert len(rows) == len(expected) == 33
     assert actual.keys() == expected.keys()
     assert spec["components"]["securitySchemes"]["BearerAuth"]["scheme"] == "bearer"
     for key, operation in actual.items():
@@ -44,6 +44,12 @@ def test_openapi_nullable_and_snake_case_fields_used_by_fe():
             assert {"type": "null"} in schemas[schema]["properties"][field]["anyOf"]
     assert schemas["ReadingNoteUpdate"]["properties"]["text"]["type"] == "string"
     assert "notes" not in schemas["LibraryItemResponse"]["properties"]
+    period = schemas["ReadingPeriodUpdate"]
+    assert period["additionalProperties"] is False and period["minProperties"] == 1
+    assert not period.get("required")
+    for name in ("started_date", "finished_date"):
+        assert period["properties"][name]["type"] == "string"
+        assert period["properties"][name]["format"] == "date"
     assert schemas["RecommendationItem"]["properties"]["reasons"]["type"] == "array"
     assert set(schemas["StatusCounts"]["properties"]) == {"WANT_TO_READ", "READING", "COMPLETED"}
     for name, schema in schemas.items():

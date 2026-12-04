@@ -24,6 +24,8 @@ from app.schemas.library import (
 from app.schemas.reading_record import (
     ReadingRecordUpdate,
 )
+from app.schemas.reading_period import ReadingPeriodUpdate
+from app.services.reading_period import update_reading_period
 from app.schemas.reading_format import ReadingFormatUpdate
 from app.services.reading_format import update_reading_format
 from app.schemas.reading_review import ReadingReviewUpdate
@@ -191,6 +193,23 @@ async def update(
         user_id=current_user.id,
         item_id=id,
         request=request,
+    )
+
+
+@router.patch(
+    "/{id}/reading-period",
+    response_model=LibraryItemResponse,
+    summary="독서 시작일 및 완독일 수정",
+)
+async def update_period(
+    request: ReadingPeriodUpdate,
+    id: int = Path(..., gt=0, le=2**53 - 1, description="내 서재 기록 ID"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    client: Yes24Client = Depends(get_yes24_client),
+):
+    return await update_reading_period(
+        db=db, client=client, user_id=current_user.id, item_id=id, request=request,
     )
 
 
