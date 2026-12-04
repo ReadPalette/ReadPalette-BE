@@ -1,10 +1,11 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.library_item import LibraryItem, ReadingStatus
+from app.models.reading_session import ReadingSession
 
 
 async def count_buckets(db: AsyncSession, user_id: int, buckets: list[tuple[datetime, datetime]]) -> list[int]:
@@ -31,3 +32,16 @@ async def summarize(db: AsyncSession, user_id: int) -> tuple[dict[str, int], int
     row = (await db.execute(statement)).one()
     counts = {status.value: int(row[i]) for i, status in enumerate(ReadingStatus)}
     return counts, int(row[3]), row[4]
+
+
+async def daily_activity(
+    db: AsyncSession, user_id: int, as_of: date,
+) -> list[tuple[date, int]]:
+    reading_date = ReadingSession.reading_date
+    statement = (
+        select(reading_date, func.sum(ReadingSession.pages_read))
+        .where(ReadingSession.user_id == user_id, reading_date <= as_of)
+        .group_by(reading_date)
+        .order_by(reading_date)
+    )
+    return [(day, int(pages)) for day, pages in await db.execute(statement)]

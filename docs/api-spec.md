@@ -97,6 +97,7 @@
 | PUT | /library/{id}/tags | O | 200 |
 | GET | /statistics/monthly | O | 200 |
 | GET | /statistics/yearly | O | 200 |
+| GET | /statistics/activity | O | 200 |
 | GET | /goals/yearly | O | 200 |
 | PUT | /goals/yearly/{year} | O | 200 |
 | GET | /statistics/preferences | O | 200 |
@@ -277,7 +278,7 @@ Request: `{"tag_ids":[1,2]}`
 - YES24 FAQ: https://developers.yes24.com/support/faq
 - YES24 개발자 문서: https://developers.yes24.com/docs
 - 외부 API 키는 서버 전용. CORS는 로컬 FE origin `http://localhost:3000` 및 배포 FE origin을 환경변수로 허용한다.
-- 헬스체크를 제외한 계획 32개 중 #16 병합으로 23개를 구현했고 #23에서 연간 목표 API 2개를 추가했다. 실제 통합 검증은 각 Issue에서 확인한다.
+- 헬스체크를 제외한 계획 32개 중 #16 병합으로 23개를 구현했고 #23에서 연간 목표 API 2개, #25에서 독서 활동 API 1개를 추가했다. 실제 통합 검증은 각 Issue에서 확인한다.
 
 
 ## 11. v0.2 FE v3 대응 확장 계약 제안 (합의 대기)
@@ -291,7 +292,7 @@ Request: `{"tag_ids":[1,2]}`
 | GET | /goals/yearly?year=2026 | 200 | #23 구현 |
 | PUT | /goals/yearly/{year} | 200 | #23 구현 |
 | POST | /library/{id}/sessions | 201 / 200(재시도) | #24 |
-| GET | /statistics/activity | 200 | #25 |
+| GET | /statistics/activity | 200 | #25 구현 |
 | GET | /statistics/summary | 200 | #16 |
 | GET | /library/{id}/notes | 200 | #22 |
 | POST | /library/{id}/notes | 201 | #22 |
@@ -333,11 +334,14 @@ POST /library/{id}/sessions 요청:
 
 ### 11.4 활동 통계 / 홈 요약 (#16/#25)
 
-GET /statistics/activity (기준 KST 오늘, 고정 최근 14일)
+GET /statistics/activity (JWT 필수, 200, 인증 실패 시 401)
 ```json
 {"timezone":"Asia/Seoul","as_of":"2026-12-03","today_pages":30,"today_logged":true,"total_pages_read":180,"streak":2,"longest_streak":3,"pages_last_14":[{"date":"2026-11-20","pages":0},{"date":"2026-12-03","pages":30}]}
 ```
-예시 배열은 일부만 표시; 실제 14개 날짜(오름차순, 빈 날 0). 최근 7일은 마지막 7개 사용. streak는 오늘 기록 없으면 어제까지 이어진 날짜, 어제도 없으면 0; longest_streak는 전체 활동 최대 연속일. total_pages_read는 세션 합계이며 current_page 합계가 아니다. 기록 없으면 모두 0, today_logged=false. 실제 독서량 및 달력은 #24 세션 구현 후 제공. 날짜별 전체 캘린더 조회는 후순위.
+- `as_of`는 KST 기준 오늘이다. `pages_last_14`는 오늘을 포함한 최근 14일을 오름차순으로 반환하며, 기록 없는 날의 `pages`는 0이다. 예시 배열에는 일부 날짜만 표시했다. 최근 7일이 필요하면 마지막 7개를 사용한다.
+- 본인의 남아 있는 독서 세션을 도서와 현재 서재 상태에 관계없이 날짜별로 합산한다. `today_pages`는 오늘의 합계, `today_logged`는 오늘 세션 존재 여부, `total_pages_read`는 오늘까지 저장된 세션의 전체 합계다. 미래 날짜는 모든 집계에서 제외한다.
+- `streak`는 오늘 기록이 있으면 오늘, 없으면 어제부터 이어지는 기록 날짜 수다. 두 날짜 모두 기록이 없으면 0이다. `longest_streak`는 오늘까지의 전체 기록에서 가장 긴 연속 날짜 수다. 같은 날짜의 여러 세션은 연속일 계산에서 하루로 센다.
+- 기록이 없으면 모든 수치가 0이고 `today_logged`는 false다. 절대 페이지 수정, 상태 변경, 수동 완독은 활동을 생성하지 않는다. 서재 삭제로 세션이 함께 삭제되면 집계가 달라질 수 있다. 독서 시간과 임의 기간 캘린더는 후속 범위다.
 
 GET /statistics/summary
 ```json
