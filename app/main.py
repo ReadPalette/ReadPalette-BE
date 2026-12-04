@@ -13,6 +13,7 @@ from app.routers import (
     books,
     library,
     reading_sessions,
+    reading_notes,
     tags,
     reading_statistics,
     reading_goals,
@@ -44,6 +45,7 @@ app.include_router(users.router)
 app.include_router(books.router)
 app.include_router(library.router)
 app.include_router(reading_sessions.router)
+app.include_router(reading_notes.router)
 app.include_router(tags.router)
 app.include_router(reading_statistics.router)
 app.include_router(reading_goals.router)

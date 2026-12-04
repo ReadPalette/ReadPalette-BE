@@ -261,7 +261,7 @@ erDiagram
 - 기존 정책에 맞추어 세션 기록도 100% 도달 시 자동 완독하지 않는 안을 권장한다. FE는 별도 완독 버튼을 제공. 시안의 자동 완독 및 초과 페이지 자동 절삭과 달라 합의 필요.
 - 세션 수정/삭제·과거 날짜 입력·독서 시간은 후순위. 서재 삭제는 연결 세션도 삭제하므로 활동 통계가 바뀔 수 있음(삭제 확인 UI에 명시). 상태 변경은 세션을 삭제하지 않음.
 
-### reading_notes (#22)
+### reading_notes (#22 구현)
 
 | 컬럼 | 타입 | NULL | 제약/설명 |
 |---|---|---|---|
@@ -269,12 +269,14 @@ erDiagram
 | library_item_id | BIGINT UNSIGNED | N | 복합 FK 일부 |
 | user_id | BIGINT UNSIGNED | N | 복합 FK 일부 |
 | text | TEXT | N | trim 후 1~1000자 (API 검증) |
-| page | INT UNSIGNED | Y | NULL 또는 1 이상, 알려진 전체 페이지 이하 |
+| page | INT UNSIGNED | Y | CHECK NULL 또는 1 이상, 알려진 전체 페이지 이하(API 검증) |
 | created_at | DATETIME(6) | N | UTC |
 | updated_at | DATETIME(6) | N | UTC |
 
 - FK(library_item_id,user_id) REFERENCES library_items(id,user_id) ON DELETE CASCADE. INDEX(library_item_id,user_id,created_at,id).
-- 사용자 직접 입력 문장/메모만 저장. 별점/감상평과 분리한다. 소유자만 조회/등록/수정/삭제. 페이지가 주어지면 양수 검증, 외부 조회 실패 시 페이지가 변경되는 요청은 503; 정상 조회이나 total_pages 불명이면 DB 상한만 적용. page 미입력/null이면 외부 조회 불필요. 읽기·삭제는 메타데이터 의존 없음.
+- 사용자 직접 입력 문장과 메모를 저장한다. 목록은 인덱스로 서재·소유자를 제한하고 created_at DESC, id DESC로 읽는다. 서재가 삭제되면 복합 FK를 통해 메모도 삭제된다.
+- 페이지 검증에 외부 상세가 필요하면 읽기 트랜잭션과 잠금을 해제한 후 조회한다. 이후 서재와 메모를 다시 확인하고 잠근 상태에서 최신 값을 기준으로 요청에 포함된 필드만 수정한다. 변경이 있을 때만 updated_at이 갱신된다.
+- Alembic 리비전은 `e31b6a492cf0`이며 이전 리비전은 `b7e54c8b1a29`다.
 
 ### 독서 활동 집계 (#25 구현)
 
