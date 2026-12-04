@@ -88,6 +88,10 @@
 | GET | /library/{id} | O | 200 |
 | PATCH | /library/{id} | O | 200 |
 | DELETE | /library/{id} | O | 204 |
+| GET | /library/{id}/notes | O | 200 |
+| POST | /library/{id}/notes | O | 201 |
+| PATCH | /library/{id}/notes/{note_id} | O | 200 |
+| DELETE | /library/{id}/notes/{note_id} | O | 204 |
 | PATCH | /library/{id}/progress | O | 200 |
 | PATCH | /library/{id}/format | O | 200 |
 | PUT | /library/{id}/review | O | 200 |
@@ -294,10 +298,10 @@ Request: `{"tag_ids":[1,2]}`
 | POST | /library/{id}/sessions | 201 / 200(재시도) | #24 |
 | GET | /statistics/activity | 200 | #25 구현 |
 | GET | /statistics/summary | 200 | #16 |
-| GET | /library/{id}/notes | 200 | #22 |
-| POST | /library/{id}/notes | 201 | #22 |
-| PATCH | /library/{id}/notes/{note_id} | 200 | #22 |
-| DELETE | /library/{id}/notes/{note_id} | 204 | #22 |
+| GET | /library/{id}/notes | 200 | #22 구현 |
+| POST | /library/{id}/notes | 201 | #22 구현 |
+| PATCH | /library/{id}/notes/{note_id} | 200 | #22 구현 |
+| DELETE | /library/{id}/notes/{note_id} | 204 | #22 구현 |
 
 기존 22개 + #42 독서 형태 수정 1개 + 확장 9개 = 총 32개 계획(미구현 계약은 합의 전 확정 아님). 검색 장르 필터 및 신상품 별도 endpoint는 지원 범위 확인 전 추가하지 않는다.
 
@@ -353,7 +357,7 @@ GET /statistics/summary
 
 ### 11.5 인상 깊은 문장 / 메모 (#22)
 
-GET /library/{id}/notes?page=1&page_size=20 → 기존 목록 응답(items=Note[], 정렬 created_at DESC,id DESC).
+GET /library/{id}/notes?page=1&page_size=20은 `items`, `page`, `page_size`, `total_count`, `total_pages`를 반환한다. 기본값은 page=1, page_size=20이며 page_size는 최대 50이다. created_at DESC, id DESC로 정렬한다. 메모가 없는 본인 서재는 200과 빈 배열을 반환한다.
 
 POST /library/{id}/notes
 ```json
@@ -363,10 +367,10 @@ POST /library/{id}/notes
 ```json
 {"id":7,"library_item_id":1,"text":"기억하고 싶은 문장","page":120,"created_at":"2026-12-03T07:00:00Z","updated_at":"2026-12-03T07:00:00Z"}
 ```
-- text trim 후 1~1000자, page 생략/null 가능, 값 지정 시 엄격한 정수 1~4294967295 및 알려진 전체 페이지 이하. 페이지 지정/변경 시 외부 조회 실패 503; text-only 또는 page=null이면 외부 조회 불필요.
-- PATCH /library/{id}/notes/{note_id}: text/page만 변경, 최소 1개 키, text=null 금지, page=null 허용, 생략 필드 유지. 200 Note.
-- DELETE 동일 경로: 204 body 없음. 모든 메모 API 소유권 및 서재/메모 일치 검증, 404, 입력 오류 422. 서재 삭제 시 메모 cascade.
-- 홈 문장 모아보기는 필요한 서재 메모 목록을 조회하는 방식으로 우선 구현(전체 메모 endpoint 후순위). LibraryItem 응답에 메모 배열을 강제로 추가하지 않는다.
+- text는 엄격한 문자열이며 앞뒤 공백 제거 후 1~1000자다. page 생략 또는 null을 허용한다. 값이 있으면 엄격한 정수 1~4294967295이며, 전체 페이지 수가 알려져 있으면 해당 수 이하로 제한한다.
+- PATCH /library/{id}/notes/{note_id}는 text와 page 중 하나 이상을 받아 200 Note를 반환한다. 추가 필드와 text=null은 422다. page=null은 페이지를 지우고, 생략한 필드는 최신 DB 값을 유지한다. 정규화 후 값이 같으면 updated_at을 유지한다.
+- 생성 시 양수 page를 지정하거나 PATCH로 새 양수 page로 바꿀 때 YES24 상세가 필요하다. 조회 실패는 503이며 정상 응답에 전체 페이지 수가 없으면 DB 상한만 적용한다. 읽기, 삭제, text-only 수정, 동일 페이지 요청, page 생략·해제에는 외부 조회가 없다.
+- DELETE는 204와 빈 body를 반환한다. 모든 메모 API는 JWT가 필요하며 모든 독서 상태를 지원한다. 서재·메모가 없거나 본인 소유가 아니거나 메모가 다른 서재에 속하면 404다. 서재 삭제 시 연결 메모도 삭제된다. 메모는 서재별 경로로 조회하며 일시는 UTC ISO 8601 Z 형식으로 반환한다.
 
 ### 11.6 취향 분석 집계 정책 (#17 구현)
 
