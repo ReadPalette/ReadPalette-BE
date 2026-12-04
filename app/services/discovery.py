@@ -15,9 +15,7 @@ from app.services.book import (
 )
 
 
-async def get_categories(
-    client: Yes24Client,
-) -> CategoryListResponse:
+async def fetch_category_rows(client: Yes24Client) -> list[dict]:
 
     data = await client.get(
         "category/list",
@@ -28,17 +26,18 @@ async def get_categories(
 
     raw_categories = data.get("data")
 
-    if not isinstance(raw_categories, list):
+    if not isinstance(raw_categories, list) or any(not isinstance(row, dict) for row in raw_categories):
         raise upstream_error()
+    return raw_categories
 
+
+async def get_categories(client: Yes24Client) -> CategoryListResponse:
+    raw_categories = await fetch_category_rows(client)
     categories = []
 
     seen_ids = set()
 
     for item in raw_categories:
-
-        if not isinstance(item, dict):
-            raise upstream_error()
 
         category_id = normalize_text(
             item.get("categoryId")
@@ -120,6 +119,12 @@ async def get_bestsellers(
             message="존재하지 않는 도서 카테고리입니다.",
         )
 
+    return await fetch_bestseller_page(client, category_id, page, page_size)
+
+
+async def fetch_bestseller_page(
+    client: Yes24Client, category_id: str, page: int, page_size: int,
+) -> BookSearchResponse:
     data = await client.get(
         "category/bestseller",
         params={

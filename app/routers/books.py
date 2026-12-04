@@ -4,6 +4,9 @@ from app.clients.yes24 import Yes24Client, get_yes24_client
 from app.core.exceptions import AppException
 from app.schemas.book import BookDetail, BookSearchResponse
 from app.schemas.category import CategoryListResponse
+from app.schemas.category_tree import CategoryTreeResponse, GenreBestsellerResponse
+from app.services.category_cursor import MAX_CURSOR_LENGTH
+from app.services.category_tree import get_category_tree, get_genre_bestsellers
 from app.services.book import get_book_detail
 from app.services.unified_book_search import search_books
 from app.services.discovery import get_categories, get_bestsellers
@@ -41,6 +44,25 @@ async def bestsellers(
     client: Yes24Client = Depends(get_yes24_client),
 ):
     return await get_bestsellers(client=client, category_id=category_id, page=page, page_size=page_size)
+
+
+@router.get("/category-tree", response_model=CategoryTreeResponse, summary="계층형 도서 분류 조회")
+async def category_tree(client: Yes24Client = Depends(get_yes24_client)):
+    return await get_category_tree(client)
+
+
+@router.get(
+    "/category-tree/{node_id}/bestsellers",
+    response_model=GenreBestsellerResponse,
+    summary="분류별 인기 도서 탐색",
+)
+async def genre_bestsellers(
+    node_id: str,
+    limit: int = Query(20, ge=1, le=50),
+    cursor: str | None = Query(None, min_length=1, max_length=MAX_CURSOR_LENGTH),
+    client: Yes24Client = Depends(get_yes24_client),
+):
+    return await get_genre_bestsellers(client, node_id, limit, cursor)
 
 
 @router.get("/{item_id}", response_model=BookDetail, summary="도서 상세 조회")
