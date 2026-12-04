@@ -151,7 +151,7 @@ erDiagram
 | READING | 0 이상 | 필수 | NULL |
 | COMPLETED | 전체 페이지 수가 알려져 있으면 그 값 | 필수 | 필수 |
 
-- 최초 등록은 WANT_TO_READ 또는 READING 또는 COMPLETED 가능. 읽는 중/완독 등록 시 서버 현재 시각을 기본값으로 적용한다. 날짜를 직접 수정하는 기능은 MVP에서 제공하지 않는다.
+- 최초 등록은 WANT_TO_READ 또는 READING 또는 COMPLETED 가능. 읽는 중/완독 등록 시 서버 현재 시각을 기본값으로 적용한다.
 - READING으로 이동 시 기존 started_at 유지 또는 최초 시각 설정. COMPLETED에서 READING으로 변경하면 finished_at 제거.
 - COMPLETED로 변경 시 started_at이 없으면 현재 시각 설정, finished_at은 현재 시각 설정 (이미 COMPLETED면 유지). 알려진 전체 페이지 수로 current_page를 맞춘다. 페이지 수가 없으면 기존 값을 유지한다.
 - WANT_TO_READ로 이동하면 current_page=0, started_at=NULL, finished_at=NULL. 별점/감상평/태그는 유지한다.
@@ -159,6 +159,10 @@ erDiagram
 - 전체 페이지 수가 양수이면 current_page 범위를 검증한다. 메타데이터가 정상 조회되었지만 pages가 없으면 0 이상만 허용. 외부 조회 자체가 실패하면 페이지 변경 및 완독 처리 요청을 503으로 실패시켜 재시도하도록 한다. 일반 서재 조회는 사용자 기록만으로도 가능하다.
 - 진행률은 COMPLETED이면 100, 그 외 전체 페이지 수가 양수이면 min(100, current_page / total_pages * 100)을 소수점 첫째 자리까지 반올림. 전체 페이지 수 불명이면 null.
 - 시작/완독 시각은 UTC 저장, API는 ISO 8601 UTC(Z) 반환. MySQL 연결 시간대 UTC를 보장한다.
+
+- 수동 독서 기간 수정(#54)은 기존 시작·완독 시각 컬럼을 재사용한다. READING은 시작일, COMPLETED는 두 날짜를 허용한다. 대상 행 잠금 후 생략한 시각까지 포함한 최종 순서와 미래 여부를 검증한다.
+- 변경한 날짜는 KST 자정의 UTC 시각을 저장한다. 새 완독일과 보존된 시작일이 같은 KST 날짜에서 자정이 시작보다 이르면 시작과 같은 시각을 저장한다. 날짜가 같거나 생략한 필드는 기존 시각을 유지한다.
+- 날짜 변경은 완독 기간과 연간 목표의 기존 집계에 반영된다. 독서 상태, 페이지, 평가, 태그, 메모, 독서 세션과 활동은 보존된다.
 
 ## 5. 통계·취향·추천
 

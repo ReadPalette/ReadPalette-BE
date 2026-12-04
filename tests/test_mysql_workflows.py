@@ -452,3 +452,107 @@ async def test_concurrent_state_and_progress_use_latest_record(api, case):
                                           "complete_complete": 300}[case]
         if case == "complete_complete":
             assert latest["finished_at"] == concurrent["finished_at"] == result.json()["finished_at"]
+
+
+@pytest.mark.asyncio
+async def test_manual_period_moves_statistics_and_goals_without_moving_sessions(api, monkeypatch):
+    from app.services import reading_period
+
+    monkeypatch.setattr(reading_period, "utc_now", lambda: datetime(2026, 12, 4, 5))
+    client, _ = api
+    uid, _, headers = await account(client)
+    _, _, other = await account(client)
+    path = await add_book(client, headers, 980001)
+    item_id = int(path.rsplit("/", 1)[1])
+    await request(client, "POST", path + "/sessions", 201, headers, json={
+        "request_id": str(uuid4()), "pages_read": 12,
+    })
+    await request(client, "PATCH", path, 200, headers, json={"status": "COMPLETED"})
+    async with get_engine().begin() as db:
+        await db.execute(text(
+            "UPDATE library_items SET started_at='2025-08-01 05:00:00', "
+            "finished_at='2026-12-04 04:00:00' WHERE id=:id"
+        ), {"id": item_id})
+        session_query = text(
+            "SELECT id,reading_date,pages_read,current_page_after,created_at "
+            "FROM reading_sessions WHERE user_id=:uid"
+        )
+        sessions = (await db.execute(session_query, {"uid": uid})).all()
+
+    for year in (2025, 2026):
+        await request(client, "PUT", f"/goals/yearly/{year}", 200, headers, json={"target_count": 2})
+
+    async def check_year_month(year, month, count):
+        params = {"year": year, "month": month}
+        monthly = await request(client, "GET", "/statistics/monthly", 200, headers, params=params)
+        yearly = await request(client, "GET", "/statistics/yearly", 200, headers, params={"year": year})
+        goal = await request(client, "GET", "/goals/yearly", 200, headers, params={"year": year})
+        library = await request(client, "GET", "/library", 200, headers, params={
+            "finished_year": year, "finished_month": month,
+        })
+        assert monthly["completed_count"] == yearly["completed_count"] == library["total_count"] == count
+        assert goal["achievement_percent"] == count * 50
+        return monthly
+
+    await check_year_month(2026, 12, 1)
+    await check_year_month(2025, 8, 0)
+    activity = await request(client, "GET", "/statistics/activity", 200, headers)
+    endpoint = path + "/reading-period"
+    await request(client, "PATCH", endpoint, 404, other, json={"finished_date": "2025-08-20"})
+    result = await request(client, "PATCH", endpoint, 200, headers, json={"finished_date": "2025-08-20"})
+    assert result["finished_at"] == "2025-08-19T15:00:00Z"
+    assert result["started_at"] == "2025-08-01T05:00:00Z"
+    assert result["current_page"] == 300 and result["status"] == "COMPLETED"
+    old_month = await check_year_month(2026, 12, 0)
+    new_month = await check_year_month(2025, 8, 1)
+    assert old_month["daily_counts"][3]["count"] == 0
+    assert new_month["daily_counts"][19] == {"date": "2025-08-20", "count": 1}
+
+    boundary = await request(client, "PATCH", endpoint, 200, headers, json={"finished_date": "2026-01-01"})
+    assert boundary["finished_at"] == "2025-12-31T15:00:00Z"
+    jan = await check_year_month(2026, 1, 1)
+    assert jan["daily_counts"][0]["count"] == 1
+    await check_year_month(2025, 12, 0)
+    await request(client, "PATCH", endpoint, 422, headers, json={
+        "started_date": "2026-01-02", "finished_date": "2026-01-01",
+    })
+    assert await request(client, "GET", path, 200, headers) == boundary
+    assert await request(client, "PATCH", endpoint, 200, headers, json={"finished_date": "2026-01-01"}) == boundary
+    assert await request(client, "GET", "/statistics/activity", 200, headers) == activity
+    async with get_engine().connect() as db:
+        assert (await db.execute(session_query, {"uid": uid})).all() == sessions
+        assert await db.scalar(text("SELECT finished_at FROM library_items WHERE id=:id"), {
+            "id": item_id,
+        }) == datetime(2025, 12, 31, 15)
+
+
+@pytest.mark.asyncio
+async def test_manual_period_rechecks_status_after_waiting_for_row_lock(api, monkeypatch):
+    from app.services import reading_period
+
+    client, _ = api
+    _, _, headers = await account(client)
+    path = await add_book(client, headers, 980002)
+    item_id = int(path.rsplit("/", 1)[1])
+    started = asyncio.Event()
+    lock_item = reading_period.get_owned_item_for_update
+
+    async def observe_lock(**kwargs):
+        started.set()
+        return await lock_item(**kwargs)
+
+    monkeypatch.setattr(reading_period, "get_owned_item_for_update", observe_lock)
+    async with get_engine().begin() as db:
+        await db.execute(text("SELECT id FROM library_items WHERE id=:id FOR UPDATE"), {"id": item_id})
+        edit = asyncio.create_task(client.patch(
+            API + path + "/reading-period", headers=headers, json={"started_date": "2025-08-01"},
+        ))
+        await asyncio.wait_for(started.wait(), timeout=5)
+        await db.execute(text(
+            "UPDATE library_items SET status='WANT_TO_READ', current_page=0, started_at=NULL "
+            "WHERE id=:id"
+        ), {"id": item_id})
+    response = await asyncio.wait_for(edit, timeout=5)
+    assert response.status_code == 400
+    item = await request(client, "GET", path, 200, headers)
+    assert item["status"] == "WANT_TO_READ" and item["started_at"] is None
