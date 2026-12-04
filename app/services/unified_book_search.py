@@ -25,7 +25,7 @@ def changed_results() -> AppException:
 
 async def fetch_category(
     client: Yes24Client, query: str, category: Category,
-    page: int, page_size: int,
+    page: int, page_size: int, *, allow_duplicate_ids: bool = False,
 ) -> tuple[list[BookSummary], int]:
     data = await client.get(
         "goods/itemList",
@@ -48,7 +48,7 @@ async def fetch_category(
     if len(rows) != expected:
         raise upstream_error()
     books = [normalize_book(row) for row in rows]
-    if len({b.yes24_item_id for b in books}) != len(books):
+    if not allow_duplicate_ids and len({b.yes24_item_id for b in books}) != len(books):
         raise upstream_error()
     return books, count
 

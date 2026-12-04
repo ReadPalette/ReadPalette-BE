@@ -254,13 +254,13 @@ Request: `{"tag_ids":[1,2]}`
 ## 8. 추천 (Issue #18)
 
 ### GET /recommendations?limit=10
-- limit 1~20, 기본 10. 완독 기록의 상위 카테고리/사용자 태그를 검색어로 활용하고, 초기 사용자 또는 후보 부족 시 국내도서 베스트셀러 보완. 기존 서재 상품 제외, item_id 중복 제거. 후보가 적으면 limit보다 적게 반환. 외부 원본/파생 데이터셋을 축적하지 않는다.
-- categoryId와 goodsSortNm 직접 연결은 제공하지 않으므로 억지 매핑하지 않는다. 사용자 태그 검색 결과는 실제 세부 장르 일치가 보장되지 않는다.
+- JWT 필수. limit 기본 10, 범위 1~20. 사용자 서재의 모든 상태에 등록된 상품을 제외한다. YES24 상품 ID로 중복을 제거하며, 제목이 같아도 상품 ID가 다르면 각각 반환할 수 있다.
 - 200 예시:
 ```json
-{"strategy":"PREFERENCE","partial":false,"items":[{"book":{"yes24_item_id":12345,"isbn13":null,"title":"예시 도서","author":"예시 저자","publisher":null,"published_date":null,"category_name":"국내도서-소설/시/희곡","cover_url":null,"product_url":"https://www.yes24.com/product/goods/12345","source":"YES24"},"reason":"등록한 SF 태그를 기반으로 검색한 도서"}]}
+{"strategy":"PREFERENCE","partial":false,"items":[{"book":{"yes24_item_id":12345,"isbn13":null,"title":"예시 도서","author":"예시 저자","publisher":null,"published_date":null,"category_name":"국내도서-SF","cover_url":null,"product_url":"https://www.yes24.com/product/goods/12345","source":"YES24"},"reason":"평가한 SF 분야의 도서","reasons":["평가한 SF 분야의 도서","사용자가 등록한 SF 태그를 검색한 결과"],"score":88.9}]}
 ```
-- strategy=PREFERENCE 또는 POPULAR. 부분 실패 시 유효 후보만 반환하고 partial=true; 모든 필요한 외부 요청 실패는 503. 단순 규칙 기반이며 LLM/ML 없음.
+- 취향 검색 후보가 응답에 있으면 PREFERENCE, 그 외에는 POPULAR다. 후보 부족 시 국내도서 베스트셀러로 보완하며, 전체 후보가 적으면 limit보다 적게 반환한다. 정상적으로 조회된 빈 목록은 200이다.
+- 취향 분석이 불완전하거나 일부 후보 조회가 실패하면 partial=true다. 모든 후보 공급 조회가 실패하면 503 UPSTREAM_UNAVAILABLE이다. 후보 선정과 호출 예산은 §11.7을 참고한다.
 
 ## 9. FE 통합 체크
 
@@ -376,15 +376,13 @@ POST /library/{id}/notes
 - `score`는 반올림 전 평균을 사용해 `(평균 - 0.5) / 4.5 × 100`으로 계산한 0~100의 환산값이다. 평가 없는 그룹의 평균과 점수는 null이다. 평가가 3권 미만이어도 API는 계산 가능한 점수를 반환하며, 데이터 부족 안내와 표시 여부는 FE에서 처리한다.
 - DB 읽기 트랜잭션을 마친 뒤 상품별로 요청당 한 번, 최대 4개를 동시에 조회한다. 외부 메타데이터는 영구 저장하거나 요청 간 캐싱하지 않는다.
 
-### 11.7 추천 확장 (#18)
+### 11.7 추천 후보·점수·호출 예산 (#18 구현)
 
-기존 GET /recommendations?limit=10 및 strategy/partial/items/book/reason 유지. 추가 score(number 또는 null), reasons(string 배열). 홈은 limit=1, 추천 페이지는 limit=5 사용 가능.
-```json
-{"strategy":"PREFERENCE","partial":false,"items":[{"book":{"yes24_item_id":12345,"isbn13":null,"title":"예시 도서","author":null,"publisher":null,"published_date":null,"category_name":"국내도서-소설/시/희곡","cover_url":null,"product_url":"https://www.yes24.com/product/goods/12345","source":"YES24"},"score":88.9,"reason":"선호 장르의 도서","reasons":["선호 장르의 도서"]}]}
-```
-- 기존 후보 공급·중복 및 모든 서재 상품 ID 제외 로직 유지. 실제 후보 category_name에 평가된 카테고리 score가 있을 때만 점수 부여, 나머지 null. 점수 있는 후보 우선 내림차순, 동점/미확인은 후보 원래 순서 유지. POPULAR 또는 평가 부족 시 베스트셀러 중심, score=null.
-- reason은 reasons 첫 원소와 동일; 추천 이유는 확인된 카테고리 또는 실제 검색어/후보 출처에 근거. 후보의 사용자 태그/장르 ID를 추정하지 않고 시안의 70:30 태그 가중치는 보류. 신상품 지원·이용 범위 및 후보 확보 방식 합의 전 신간 추천 문구를 표시하지 않음.
-- score는 확률 아님. metadata 부분 실패 시 partial=true, 모든 필요한 외부 요청 실패 503. 외부 데이터 지속 축적 없음.
+- 별점이 있는 완독이 3권 이상이면 #17의 평가된 카테고리와 태그에서 각각 상위 2개를 고른다. 정렬 기준은 점수 DESC, 평가 수 DESC, 권수 DESC, 이름 ASC다. UNKNOWN 카테고리는 제외한다. 실제 그룹 이름으로 검색하고 대소문자만 다른 키워드는 한 번만 사용한다. 기준을 충족하지 못하거나 유효한 그룹이 없으면 베스트셀러만 조회한다.
+- 검색어마다 BOOK과 EBOOK의 첫 페이지(20권)를 독립적으로 조회한다. 어느 한 유형이 실패해도 다른 유형의 결과를 유지한다. 공급 순서는 카테고리·태그 키워드 순서, BOOK→EBOOK 순서, 각 조회의 응답 순서다.
+- 후보의 실제 대분류를 #17과 같은 방식으로 정규화하고, 평가된 카테고리가 일치하면 그 점수를 사용한다. 점수가 있는 후보를 내림차순으로 배치하며 동점과 미평가 후보는 각각 공급 순서를 유지한다. 분류 불명확·미평가 및 베스트셀러 후보의 점수는 null이다.
+- reason은 항상 reasons의 첫 항목이다. 분류가 일치하면 그 근거를 표시하고, 검색 이유에는 실제 검색한 키워드를 표시한다. 같은 상품이 여러 키워드에서 나오면 추가 근거를 병합한다. 태그 검색은 후보에 태그가 연결됐다는 의미가 아니다.
+- 후보 공급 예산은 요청당 최대 10회다. 검색 최대 8회와 보완 시 국내도서 분류 목록 1회 및 베스트셀러 첫 페이지(50권) 1회를 포함한다. #17 취향 상세 조회는 이 후보 예산과 별도로 완독 상품당 한 번이며, DB 읽기 트랜잭션 종료 후 수행된다. 두 단계는 순차 실행하며 외부 조회는 요청당 최대 4개를 동시에 진행한다. 외부 데이터는 요청 간 캐싱하거나 영구 저장하지 않는다.
 
 ### 11.8 FE 이관 체크 및 합의 항목
 
