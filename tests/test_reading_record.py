@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 
@@ -196,11 +196,11 @@ def test_update_status(
     db.flush.assert_awaited_once()
     db.commit.assert_awaited_once()
 
-    service.crud.get_owned_item_for_update.assert_awaited_once_with(
-        db=db,
-        user_id=USER_ID,
-        item_id=ITEM_ID,
+    expected = call(db=db, user_id=USER_ID, item_id=ITEM_ID)
+    assert service.crud.get_owned_item_for_update.await_args_list == (
+        [expected, expected] if new_status == "COMPLETED" else [expected]
     )
+
 
 
 def test_same_status_keeps_finished_at(
@@ -299,7 +299,7 @@ def test_complete_upstream_failure(
     assert item.current_page == 120
     assert item.finished_at is None
 
-    db.rollback.assert_awaited_once()
+    assert db.rollback.await_count == 2
     db.commit.assert_not_awaited()
 
 

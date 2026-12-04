@@ -15,6 +15,15 @@ from app.services.reading_record import (
 )
 
 
+def ensure_reading(status: ReadingStatus) -> None:
+    if status != ReadingStatus.READING:
+        raise AppException(
+            status_code=400,
+            code="BAD_REQUEST",
+            message="읽는 중인 도서만 독서 진행률을 수정할 수 있습니다.",
+        )
+
+
 async def update_reading_progress(
     db: AsyncSession,
     client: Yes24Client,
@@ -35,22 +44,16 @@ async def update_reading_progress(
 
         item, book = row
 
-        # 읽는 중인 도서만 진행률 수정 가능
-        if item.status != ReadingStatus.READING:
-            raise AppException(
-                status_code=400,
-                code="BAD_REQUEST",
-                message=(
-                    "읽는 중인 도서만 "
-                    "독서 진행률을 수정할 수 있습니다."
-                ),
-            )
+        ensure_reading(item.status)
+        product_id = book.yes24_item_id
+        await db.rollback()
+        detail = await fetch_required_metadata(client=client, yes24_item_id=product_id)
 
-        # 전체 페이지 확인
-        detail = await fetch_required_metadata(
-            client=client,
-            yes24_item_id=book.yes24_item_id,
-        )
+        row = await crud.get_owned_item_for_update(db=db, user_id=user_id, item_id=item_id)
+        if row is None or row[1].yes24_item_id != product_id:
+            raise library_not_found()
+        item, book = row
+        ensure_reading(item.status)
 
         total_pages = detail.total_pages
 

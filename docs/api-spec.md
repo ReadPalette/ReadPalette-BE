@@ -1,7 +1,7 @@
 # ReadPalette REST API 명세 (MVP)
 
 - 작성일: 2026-12-03
-- 버전: v0.2 검토용 (기존 v0.1 계약 유지, §11 확장안은 FE 합의 후 적용)
+- 버전: v0.2 구현 상태 (FE 연동 현황은 §9 및 §11.8 참고)
 - Base URL: `http://localhost:8000/api/v1`
 - Swagger: `http://localhost:8000/docs`
 - JSON: snake_case, UTF-8
@@ -74,6 +74,8 @@
 
 ## 2. Endpoint 요약
 
+업무 API 32개가 모두 구현됐다. 헬스체크는 이 목록에서 제외한다.
+
 | Method | Path | 인증 | 성공 |
 |---|---|---|---|
 | POST | /auth/register | X | 201 |
@@ -93,6 +95,7 @@
 | PATCH | /library/{id}/notes/{note_id} | O | 200 |
 | DELETE | /library/{id}/notes/{note_id} | O | 204 |
 | PATCH | /library/{id}/progress | O | 200 |
+| POST | /library/{id}/sessions | O | 201 / 200(재시도) |
 | PATCH | /library/{id}/format | O | 200 |
 | PUT | /library/{id}/review | O | 200 |
 | GET | /tags | O | 200 |
@@ -101,6 +104,7 @@
 | PUT | /library/{id}/tags | O | 200 |
 | GET | /statistics/monthly | O | 200 |
 | GET | /statistics/yearly | O | 200 |
+| GET | /statistics/summary | O | 200 |
 | GET | /statistics/activity | O | 200 |
 | GET | /goals/yearly | O | 200 |
 | PUT | /goals/yearly/{year} | O | 200 |
@@ -179,7 +183,7 @@ Request:
 {"status":"COMPLETED"}
 ```
 - 허용 필드는 status만. 시작/완독 시각 자동 처리. 상세 상태 규칙은 ERD 참고. 동일 상태 변경은 멱등적으로 유지. 외부 조회가 필요한 상태 변경(완독)에서 실패 시 503.
-- 200: LibraryItem; 404/422/503.
+- 200: LibraryItem; 404/422/503. 완독에 필요한 외부 조회 중 DB 잠금을 해제하며 저장 전에 소유권, 상품과 상태를 재확인한다.
 
 ### PATCH /library/{id}/progress
 Request:
@@ -268,42 +272,26 @@ Request: `{"tag_ids":[1,2]}`
 
 ## 9. FE 통합 체크
 
-- [ ] snake_case 타입/공통 오류 형식 합의
-- [ ] 로그인 토큰 전달, 401 만료 시 로그인 화면 이동
-- [ ] 외부 메타데이터 unavailable/null/빈 목록 UI 대응
-- [ ] 도서 표시 화면 YES24 출처 및 상품 링크 표시
-- [ ] 중복 서재/태그 409 UX, 422 입력 오류 표시
-- [ ] 날짜 KST 표시 및 통계 차트 연결
-- [ ] Swagger 실제 구현과 이 계약 비교
-- [ ] FE 담당자 합의 후 버전 확정
+FE develop `298c573`의 API 호출 코드, 타입, 화면 및 기능 플래그 확인 기준이다.
+
+- [x] 업무 API 32개의 경로와 메서드, snake_case 및 공통 오류 형식 대조
+- [x] Bearer 토큰 전달, 인증 요청의 401 처리, 204 빈 응답 처리 확인
+- [x] 태그·별점·독서 형태·세션, 월별·연간 통계·summary·완독 기간 필터가 FE 코드에 반영됨
+- [x] 검색·서재 화면에서 YES24 상품 링크 및 서재 메타데이터 조회 실패 표시 확인
+- [ ] 연간 목표, 독서 활동, 취향 분석, 추천, 메모의 FE 기능 플래그 활성화 및 화면 연동 검증
+- [ ] 취향 점수와 추천 이유 확장 표시 활성화 및 화면 검증
+- [ ] 배포 환경에서 프록시, 인증 흐름과 주요 화면 검증
 
 ## 10. 관련 자료 및 범위
 
 - YES24 FAQ: https://developers.yes24.com/support/faq
 - YES24 개발자 문서: https://developers.yes24.com/docs
-- 외부 API 키는 서버 전용. CORS는 로컬 FE origin `http://localhost:3000` 및 배포 FE origin을 환경변수로 허용한다.
-- 헬스체크를 제외한 계획 32개 중 #16 병합으로 23개를 구현했고 #23에서 연간 목표 API 2개, #25에서 독서 활동 API 1개를 추가했다. 실제 통합 검증은 각 Issue에서 확인한다.
+- 외부 API 키는 서버 전용이다. FE는 Next.js에서 같은 출처의 `/api/v1` 요청을 BE에 전달한다. 배포 주소, 프록시·CORS 정책과 운영 설정은 배포 검증에서 확정한다.
+- YES24 이용 권한, 계정 한도, 검색 필터·신상품 공급은 확인이 남아 있다. 외부 데이터의 지속 저장과 요청 간 캐시 운영은 보류하며 개발 테스트는 Mock과 합성 데이터를 사용한다.
 
+## 11. v0.2 FE v3 대응 확장 계약
 
-## 11. v0.2 FE v3 대응 확장 계약 제안 (합의 대기)
-
-기준: [FE PR #20](https://github.com/mxxxdxxx/ReadPalette-FE/pull/20), develop 병합 b6c1aaf9. 실제 Next.js 및 BE 연동은 미구현. 아래 계약은 §1~10에 대한 추가/확장 제안이며 합의 전 기존 계약과 구현을 변경하지 않는다. 모든 신규 endpoint는 JWT 인증 필수. JSON 예시는 가상 데이터. 시간은 UTC ISO 8601, 날짜·연도 집계 기준은 Asia/Seoul. 신규 테이블과 제약은 [ERD §8](./erd.md) 참고.
-
-### 11.1 신규 endpoint (9개 제안)
-
-| Method | Path | 성공 | Issue |
-|---|---|---|---|
-| GET | /goals/yearly?year=2026 | 200 | #23 구현 |
-| PUT | /goals/yearly/{year} | 200 | #23 구현 |
-| POST | /library/{id}/sessions | 201 / 200(재시도) | #24 |
-| GET | /statistics/activity | 200 | #25 구현 |
-| GET | /statistics/summary | 200 | #16 |
-| GET | /library/{id}/notes | 200 | #22 구현 |
-| POST | /library/{id}/notes | 201 | #22 구현 |
-| PATCH | /library/{id}/notes/{note_id} | 200 | #22 구현 |
-| DELETE | /library/{id}/notes/{note_id} | 204 | #22 구현 |
-
-기존 22개 + #42 독서 형태 수정 1개 + 확장 9개 = 총 32개 계획(미구현 계약은 합의 전 확정 아님). 검색 장르 필터 및 신상품 별도 endpoint는 지원 범위 확인 전 추가하지 않는다.
+§2에 포함된 확장 API의 상세 정책이다. JSON 예시는 가상 데이터이며 시간은 UTC ISO 8601, 날짜·연도 집계 기준은 Asia/Seoul이다. DB 제약은 [ERD §8](./erd.md)을 참고한다.
 
 ### 11.2 연간 독서 목표 / 올해의 책장 (#23)
 
@@ -333,7 +321,7 @@ POST /library/{id}/sessions 요청:
 - request_id는 FE가 독서 기록 제출마다 생성하는 UUID. 같은 요청 재시도에는 동일 UUID 사용. pages_read 엄격한 정수 1~2000. 날짜 직접 입력 없음; 서버가 KST 날짜 지정.
 - READING 상태 전용. 상태 오류 400, 타인/없는 기록 404, 동일 UUID 다른 서재/증가량 409, 잘못된 형식 또는 전체 페이지/DB 상한 초과 422, 외부 조회 실패 503.
 - 동일 요청 재시도는 200 및 최초 Session 응답, 추가 페이지 증가 없음. UUID 중복 확인/페이지 증가/세션 저장을 원자적으로 처리. FE는 성공 응답 후 GET /library/{id}와 activity/summary를 갱신한다. 타 사용자의 UUID와는 독립.
-- 추천안: 정확히 마지막 페이지에 도달해도 자동 완독하지 않음. 시안의 자동 완독·초과 절삭은 적용하지 않고 명시적 완독 버튼 제공. 별도 합의가 필요한 부분.
+- 마지막 페이지에 도달해도 자동 완독하지 않는다. FE는 명시적 상태 변경으로 완독을 처리한다.
 - 절대 페이지 정정/수동 완독/상태 초기화는 일일 기록에 포함되지 않는다. 과거 세션 정정·삭제 및 독서 시간은 후순위. 서재 삭제 시 세션도 삭제되어 통계 변경 가능.
 
 ### 11.4 활동 통계 / 홈 요약 (#16/#25)
@@ -386,6 +374,7 @@ POST /library/{id}/notes
 - 검색어마다 BOOK과 EBOOK의 첫 페이지(20권)를 독립적으로 조회한다. 어느 한 유형이 실패해도 다른 유형의 결과를 유지한다. 공급 순서는 카테고리·태그 키워드 순서, BOOK→EBOOK 순서, 각 조회의 응답 순서다.
 - 후보의 실제 대분류를 #17과 같은 방식으로 정규화하고, 평가된 카테고리가 일치하면 그 점수를 사용한다. 점수가 있는 후보를 내림차순으로 배치하며 동점과 미평가 후보는 각각 공급 순서를 유지한다. 분류 불명확·미평가 및 베스트셀러 후보의 점수는 null이다.
 - reason은 항상 reasons의 첫 항목이다. 분류가 일치하면 그 근거를 표시하고, 검색 이유에는 실제 검색한 키워드를 표시한다. 같은 상품이 여러 키워드에서 나오면 추가 근거를 병합한다. 태그 검색은 후보에 태그가 연결됐다는 의미가 아니다.
+- 평가가 3권 미만이어도 현재는 #17 상세 조회를 수행해 취향 분석의 partial 값을 보존한다. 해당 경로에서 상세를 생략하는 최적화는 partial 의미 합의 후 검토한다.
 - 후보 공급 예산은 요청당 최대 10회다. 검색 최대 8회와 보완 시 국내도서 분류 목록 1회 및 베스트셀러 첫 페이지(50권) 1회를 포함한다. #17 취향 상세 조회는 이 후보 예산과 별도로 완독 상품당 한 번이며, DB 읽기 트랜잭션 종료 후 수행된다. 두 단계는 순차 실행하며 외부 조회는 요청당 최대 4개를 동시에 진행한다. 외부 데이터는 요청 간 캐싱하거나 영구 저장하지 않는다.
 
 ### 11.8 FE 이관 체크 및 합의 항목
@@ -399,14 +388,10 @@ POST /library/{id}/notes
 | 취향 | /statistics/preferences, /statistics/yearly; 기존 비율과 별점 점수 구분 |
 | 추천 | /recommendations?limit=5, items/reason/reasons/score nullable, 실제 출처/상품 링크 |
 
-- [ ] FE 담당자와 확장 endpoint/타입, 세션 UUID 및 자동 완독 정책 합의
-- [ ] 목표 기본값(null), 메모 조회 UX, 통계 범위, 취향 집계 대상/3권 기준 및 점수 산식 합의
-- [ ] #22~25 MVP 편입 및 일정 확정, FE 대응 Issue 범위 갱신
-- [ ] 실제 YES24 데이터 이용 범위/계정 한도 및 검색 필터·신상품 공급 확인. 미확정 상태에서는 지속 저장·캐시 운영 보류, 개발은 Mock/합성 데이터 이용.
-- [ ] 실제 Swagger 및 통합 테스트로 계약 검증
-
-기존 FE 시안은 참고용이며 실제 JWT/API에 연결되지 않았다. #12는 기존 명세대로 마무리하고 신규 endpoint는 합의 후 순차 구현한다.
-
+- [x] 클라이언트의 세션 UUID와 201·200 재시도 처리, 자동 완독 없이 명시적 상태 변경하는 API 흐름 확인
+- [x] 미설정 목표의 null, 취향·추천 점수의 null 및 메모 페이지의 null을 FE 타입에서 확인
+- [ ] 비활성 기능의 서버 응답과 화면 동작을 활성화한 상태에서 통합 검증
+- [ ] 실제 YES24 이용 권한·계정 한도 및 배포 환경 검증
 
 ## 12. 통합 도서 검색 (#41)
 
