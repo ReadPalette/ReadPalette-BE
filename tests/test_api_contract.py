@@ -18,7 +18,7 @@ def test_documented_business_routes_match_openapi():
         for path, operations in spec["paths"].items() if path.startswith("/api/v1/")
         for method, operation in operations.items()
     }
-    assert len(rows) == len(expected) == 33
+    assert len(rows) == len(expected) == 35
     assert actual.keys() == expected.keys()
     assert spec["components"]["securitySchemes"]["BearerAuth"]["scheme"] == "bearer"
     for key, operation in actual.items():
@@ -38,6 +38,7 @@ def test_openapi_nullable_and_snake_case_fields_used_by_fe():
         "ReadingNoteUpdate": ("page",),
         "PreferenceGroup": ("avg_rating", "score"),
         "RecommendationItem": ("score",),
+        "GenreBestsellerResponse": ("next_cursor",),
     }
     for schema, fields in nullable.items():
         for field in fields:

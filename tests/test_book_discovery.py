@@ -439,3 +439,68 @@ def test_bestsellers_invalid_data(make_client):
     assert response.json()["error"]["code"] == (
         "UPSTREAM_ERROR"
     )
+
+@pytest.mark.parametrize("ebook_root", ["eBook", "전자책"])
+def test_existing_category_contract_preserves_paths_and_domestic_bestseller_scope(make_client, ebook_root):
+    payload = make_category_response()
+    rows = payload["data"]["data"]
+    child = {
+        "categoryId": "000000041",
+        "categoryName": "같은 이름",
+        "categoryFullPath": "국내도서>합성 대분류>합성 중분류>같은 이름",
+        "categoryUrl": "https://www.yes24.com/Product/Category/Display/000000041",
+    }
+    sibling = {
+        **child,
+        "categoryId": "000000042",
+        "categoryFullPath": "국내도서>다른 합성 대분류>같은 이름",
+    }
+    ebook = {
+        **child,
+        "categoryId": "000000043",
+        "categoryFullPath": f"{ebook_root}>합성 대분류>합성 중분류>같은 이름",
+    }
+    rows.extend([child, sibling, child.copy(), ebook])
+    calls = []
+
+    def handler(request):
+        calls.append((request.url.path, request.url.params.get("categoryId")))
+        if request.url.path == UPSTREAM_CATEGORIES:
+            return httpx.Response(200, json=payload)
+        assert request.url.path == UPSTREAM_BESTSELLERS
+        return httpx.Response(200, json=make_bestseller_response())
+
+    with make_client(handler) as client:
+        categories = client.get(CATEGORIES_URL)
+        assert categories.status_code == 200
+        items = categories.json()["items"]
+        assert [item["category_id"] for item in items] == ["001", "001001001", "000000041", "000000042"]
+        assert [item["category_full_path"] for item in items[-2:]] == [
+            child["categoryFullPath"], sibling["categoryFullPath"],
+        ]
+        assert set(items[-1]) == {"category_id", "category_name", "category_full_path", "category_url"}
+
+        assert client.get(BESTSELLERS_URL, params={"category_id": ebook["categoryId"]}).status_code == 404
+        assert client.get(BESTSELLERS_URL, params={"category_id": child["categoryId"]}).status_code == 200
+        assert client.get(BESTSELLERS_URL).status_code == 200
+
+    assert calls == [
+        (UPSTREAM_CATEGORIES, None),
+        (UPSTREAM_CATEGORIES, None),
+        (UPSTREAM_CATEGORIES, None),
+        (UPSTREAM_BESTSELLERS, "000000041"),
+        (UPSTREAM_CATEGORIES, None),
+        (UPSTREAM_BESTSELLERS, "001"),
+    ]
+
+
+def test_empty_category_list_does_not_fabricate_domestic_root(make_client):
+    def handler(request):
+        assert request.url.path == UPSTREAM_CATEGORIES
+        return httpx.Response(200, json={"success": True, "data": {"data": []}})
+
+    with make_client(handler) as client:
+        response = client.get(CATEGORIES_URL)
+        assert response.status_code == 200
+        assert response.json() == {"items": []}
+        assert client.get(BESTSELLERS_URL).status_code == 404
