@@ -6,6 +6,7 @@ from app.models.library_item import (
     ReadingStatus,
     ReadingFormat,
 )
+from app.models.reading_goal import ReadingGoal
 from app.models.reading_session import ReadingSession
 from app.models.tag import LibraryItemTag, Tag
 
@@ -17,6 +18,7 @@ __all__ = [
     "LibraryItem",
     "ReadingStatus",
     "ReadingFormat",
+    "ReadingGoal",
     "ReadingSession",
     "Tag",
     "LibraryItemTag",

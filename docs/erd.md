@@ -1,7 +1,7 @@
 # ReadPalette ERD (MVP)
 
 - 작성일: 2026-12-03
-- 상태: 설계안 v0.2 검토용 (기존 v0.1 계약 유지, §8 확장안은 FE 합의 후 적용)
+- 상태: 설계안 v0.2 검토용 (기존 v0.1 계약 유지, §8에 구현 상태와 확장안 기록)
 - DB: MySQL 8.4 / InnoDB / utf8mb4
 - 관련 Issue: #4
 
@@ -9,7 +9,7 @@
 
 사용자 생성 기록과 YES24 상품 정보를 분리한다. ISBN13·상품번호의 장기 보관과 일시 캐싱 허용 범위는 공식 확인이 필요한 미확정 사항이다. 따라서 books의 식별자 저장과 외부 메타데이터의 임시 캐시는 승인 여부를 확인해야 하는 조건부 설계안이며, 허용 확인 전 실제 지속 저장 및 캐시 운영은 보류한다. 사용자 생성 기록은 외부 데이터와 분리한다. 도서 정보가 표시되는 화면에서 YES24 출처 및 상품 링크를 제공한다. 외부 데이터를 대량 축적하거나 원본 또는 파생 분석 데이터셋으로 저장하지 않는다.
 
-v0.1 기본 설계는 5개 테이블을 사용한다. FE v3 대응 확장 후보 3개 테이블은 §8에 정의한다(합의 전 미구현). 재독 이벤트 이력은 별도 범위이며 통계와 추천은 요청 시 계산한다.
+v0.1 기본 설계는 5개 테이블을 사용한다. FE v3 대응 확장 테이블 3개와 구현 상태는 §8에 정의한다. 재독 이벤트 이력은 별도 범위이며 통계와 추천은 요청 시 계산한다.
 
 ## 2. ERD
 
@@ -227,18 +227,18 @@ erDiagram
     }
 ```
 
-### reading_goals (#23)
+### reading_goals (#23 구현)
 
 | 컬럼 | 타입 | NULL | 제약/설명 |
 |---|---|---|---|
 | user_id | BIGINT UNSIGNED | N | PK 일부, FK users.id ON DELETE CASCADE |
-| year | SMALLINT UNSIGNED | N | PK 일부, KST 연도 1900~9998 |
+| year | SMALLINT UNSIGNED | N | PK 일부, KST 연도, CHECK 1900~9998 |
 | target_count | SMALLINT UNSIGNED | N | CHECK 1~365 |
 | created_at | DATETIME(6) | N | UTC |
 | updated_at | DATETIME(6) | N | UTC |
 
-- PK(user_id, year). 연간 목표만 지원(월별 목표 후순위). 미설정은 null이며 임의 기본값을 DB에 만들지 않는다.
-- 완독 수는 기존 finished_at 집계 결과. 완료율은 completed_count/target_count*100(소수점 1자리, 100 초과 허용); 화면 채움은 목표까지만 표시 가능. 완독 도서 목록은 서재 완료 기간 필터로 조회한다.
+- PK(user_id, year)로 사용자·연도별 목표를 하나씩 저장한다. PUT은 해당 키로 한 번의 upsert를 수행한다. created_at은 최초 생성 시각이며 updated_at은 저장 요청 시 갱신된다. 미설정 시 저장된 행이 없으며 API에서 목표값은 null이다.
+- 완독 수는 기존 KST 연간 완독 집계 결과를 사용한다. 달성률은 completed_count / target_count × 100을 소수점 첫째 자리까지 반올림한다. 100을 넘을 수 있으며 목표 미설정 시에는 null이다. 마이그레이션 리비전은 `b7e54c8b1a29`다.
 
 ### reading_sessions (#24)
 
