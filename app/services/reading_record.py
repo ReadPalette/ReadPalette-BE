@@ -66,6 +66,16 @@ async def update_reading_record(
     detail = None
 
     try:
+        if request.status == ReadingStatus.COMPLETED and item.status != ReadingStatus.COMPLETED:
+            product_id = book.yes24_item_id
+            await db.rollback()
+            detail = await fetch_required_metadata(client=client, yes24_item_id=product_id)
+
+            row = await crud.get_owned_item_for_update(db=db, user_id=user_id, item_id=item_id)
+            if row is None or row[1].yes24_item_id != product_id:
+                raise library_not_found()
+            item, book = row
+
         # 동일한 상태 요청은 기존 기록 유지
         if item.status != request.status:
 
@@ -92,11 +102,6 @@ async def update_reading_record(
             elif request.status == (
                 ReadingStatus.COMPLETED
             ):
-                detail = await fetch_required_metadata(
-                    client=client,
-                    yes24_item_id=book.yes24_item_id,
-                )
-
                 if detail.total_pages is not None:
 
                     if detail.total_pages > 2**32 - 1:

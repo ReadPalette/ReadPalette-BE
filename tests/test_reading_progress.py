@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 
@@ -154,11 +154,11 @@ def test_update_progress(
     db.flush.assert_awaited_once()
     db.commit.assert_awaited_once()
 
-    service.crud.get_owned_item_for_update.assert_awaited_once_with(
-        db=db,
-        user_id=USER_ID,
-        item_id=ITEM_ID,
-    )
+    assert service.crud.get_owned_item_for_update.await_args_list == [
+        call(db=db, user_id=USER_ID, item_id=ITEM_ID),
+        call(db=db, user_id=USER_ID, item_id=ITEM_ID),
+    ]
+
 
 
 def test_progress_exceeds_total_pages(
@@ -177,7 +177,7 @@ def test_progress_exceeds_total_pages(
 
     assert item.current_page == 120
 
-    db.rollback.assert_awaited_once()
+    assert db.rollback.await_count == 2
     db.commit.assert_not_awaited()
 
 
@@ -303,7 +303,7 @@ def test_progress_upstream_failure(
 
     assert item.current_page == 120
 
-    db.rollback.assert_awaited_once()
+    assert db.rollback.await_count == 2
     db.commit.assert_not_awaited()
 
 
