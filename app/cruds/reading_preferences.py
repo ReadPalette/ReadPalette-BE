@@ -8,6 +8,13 @@ from app.models.library_item import LibraryItem, ReadingStatus
 from app.models.tag import LibraryItemTag, Tag
 
 
+async def count_rated_completed_books(db: AsyncSession, user_id: int) -> int:
+    statement = select(func.count(LibraryItem.rating)).where(
+        LibraryItem.user_id == user_id, LibraryItem.status == ReadingStatus.COMPLETED,
+    )
+    return (await db.execute(statement)).scalar_one()
+
+
 async def completed_books(db: AsyncSession, user_id: int) -> list[tuple[int, Decimal | None]]:
     statement = (
         select(Book.yes24_item_id, LibraryItem.rating)

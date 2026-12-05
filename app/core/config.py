@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     YES24_SECOND_BUDGET: int = Field(default=0, ge=0)
     YES24_MINUTE_BUDGET: int = Field(default=0, ge=0)
     YES24_CONCURRENCY: int = Field(default=0, ge=0)
+    YES24_METADATA_CACHE_TTL_SECONDS: int = Field(default=0, ge=0)
+    YES24_METADATA_CACHE_MAX_ENTRIES: int = Field(default=1024, ge=1)
 
     JWT_SECRET_KEY: SecretStr = SecretStr("")
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(

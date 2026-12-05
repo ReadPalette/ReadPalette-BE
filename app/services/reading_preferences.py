@@ -10,6 +10,7 @@ from app.core.exceptions import AppException
 from app.cruds import reading_preferences as crud
 from app.schemas.reading_preferences import Preferences, PreferenceGroup, TagPreferenceGroup
 from app.services.book import get_book_detail
+from app.services.book_metadata import get_display_metadata
 
 
 UNKNOWN_CATEGORY = "UNKNOWN"
@@ -68,7 +69,9 @@ class GroupTotals:
 
 async def _lookup_category(client: Yes24Client, item_id: int) -> str:
     try:
-        detail = await get_book_detail(client, item_id)
+        detail = await get_display_metadata(
+            client, item_id, lambda: get_book_detail(client, item_id),
+        )
     except AppException as exc:
         if exc.status_code not in (404, 502, 503):
             raise

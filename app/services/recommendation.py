@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.yes24 import Yes24Client
 from app.core.exceptions import AppException
+from app.cruds.reading_preferences import count_rated_completed_books
 from app.cruds.recommendation import library_product_ids
 from app.schemas.book import BookSummary
 from app.schemas.reading_preferences import PreferenceGroup, Preferences
@@ -128,10 +129,16 @@ async def recommend(
     db: AsyncSession, user_id: int, client: Yes24Client, limit: int,
 ) -> Recommendations:
     excluded = await library_product_ids(db, user_id)
-    # The shared preference analysis finishes the read transaction before its lookups.
-    profile = await preferences(db, user_id, client)
-    categories = rated_categories(profile)
-    keywords = search_keywords(categories, profile.tags) if profile.rated_count >= MIN_RATED_BOOKS else []
+    if await count_rated_completed_books(db, user_id) >= MIN_RATED_BOOKS:
+        # All completed books contribute to category counts used in the ranking tiebreaker.
+        profile = await preferences(db, user_id, client)
+        categories = rated_categories(profile)
+        keywords = search_keywords(categories, profile.tags) if profile.rated_count >= MIN_RATED_BOOKS else []
+        profile_partial = profile.partial
+    else:
+        # The popular strategy has no dependency on an external preference profile.
+        await db.rollback()
+        categories, keywords, profile_partial = {}, [], False
     candidates, succeeded, failed = await _search_candidates(client, keywords, categories, excluded)
     strategy = "PREFERENCE" if candidates else "POPULAR"
     items = candidates[:limit]
@@ -157,4 +164,4 @@ async def recommend(
             code="UPSTREAM_UNAVAILABLE",
             message="추천 도서를 조회할 수 없습니다.",
         )
-    return Recommendations(strategy=strategy, partial=profile.partial or failed, items=items)
+    return Recommendations(strategy=strategy, partial=profile_partial or failed, items=items)

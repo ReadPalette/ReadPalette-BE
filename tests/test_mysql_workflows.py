@@ -556,3 +556,68 @@ async def test_manual_period_rechecks_status_after_waiting_for_row_lock(api, mon
     assert response.status_code == 400
     item = await request(client, "GET", path, 200, headers)
     assert item["status"] == "WANT_TO_READ" and item["started_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_shared_book_cache_does_not_cache_user_profiles_or_page_validation(api, monkeypatch):
+    from app.services import book_metadata
+
+    client, catalog = api
+    _, _, first = await account(client)
+    _, _, second = await account(client)
+    completed_ids = (975001, 975002, 975003)
+    paths = [await add_book(client, first, item_id, "COMPLETED") for item_id in completed_ids]
+    second_path = await add_book(client, second, completed_ids[0], "COMPLETED")
+    reading_path = await add_book(client, first, 975004)
+    for path in paths:
+        await request(client, "PUT", path + "/review", 200, first, json={"rating": 4.5, "review": "first only"})
+    await request(client, "PUT", second_path + "/review", 200, second, json={"rating": 1, "review": "second only"})
+
+    pages = 300
+    detail_calls = []
+    searches = []
+
+    async def upstream(req):
+        if req.url.path == "/goods/itemDetail":
+            item_id = int(req.url.params["query"])
+            detail_calls.append(item_id)
+            return upstream_response({"items": [product(item_id) | {"pages": pages}]})
+        if req.url.path == "/goods/itemList":
+            searches.append(req.url.params["query"])
+        return None
+
+    settings = get_settings().model_copy(update={"YES24_METADATA_CACHE_TTL_SECONDS": 60})
+    monkeypatch.setattr(book_metadata, "get_settings", lambda: settings)
+    book_metadata._cache_for.cache_clear()
+    catalog.callback = upstream
+    try:
+        profile = await request(client, "GET", "/statistics/preferences", 200, first)
+        assert profile["categories"][0]["score"] == 88.9
+        assert detail_calls == list(completed_ids)
+        other_profile = await request(client, "GET", "/statistics/preferences", 200, second)
+        assert (other_profile["completed_count"], other_profile["categories"][0]["score"]) == (1, 11.1)
+        other_library = await request(client, "GET", second_path, 200, second)
+        assert (other_library["rating"], other_library["review"]) == (1, "second only")
+        assert detail_calls == list(completed_ids)
+
+        original = await request(client, "GET", "/recommendations", 200, first)
+        assert original["strategy"] == "PREFERENCE" and original["items"][0]["score"] == 88.9
+        assert detail_calls == list(completed_ids)
+        tag = await request(client, "POST", "/tags", 201, first, json={"name": "변경된 태그"})
+        await request(client, "PUT", paths[0] + "/review", 200, first, json={"rating": 1.5, "review": None})
+        await request(client, "PUT", paths[0] + "/tags", 200, first, json={"tag_ids": [tag["id"]]})
+        updated = await request(client, "GET", "/recommendations", 200, first)
+        assert updated["items"][0]["score"] == 66.7
+        assert tag["name"] in searches
+        assert detail_calls == list(completed_ids)
+        await request(client, "DELETE", paths[-1], 204, first)
+        popular = await request(client, "GET", "/recommendations", 200, first)
+        assert popular["strategy"] == "POPULAR" and detail_calls == list(completed_ids)
+
+        assert (await request(client, "GET", reading_path, 200, first))["total_pages"] == 300
+        pages = 20
+        await request(client, "PATCH", reading_path + "/progress", 422, first, json={"current_page": 40})
+        assert detail_calls[-2:] == [975004, 975004]
+        assert (await request(client, "GET", reading_path, 200, first))["current_page"] == 0
+    finally:
+        book_metadata._cache_for.cache_clear()
