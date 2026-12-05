@@ -473,6 +473,7 @@ def test_register_duplicate_race(library_client):
 
     assert response.status_code == 409
 
-    db.rollback.assert_awaited_once()
+    # End the read transaction before lookup and roll back the duplicate insert.
+    assert db.rollback.await_count == 2
 
     db.commit.assert_not_awaited()

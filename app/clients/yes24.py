@@ -1,9 +1,12 @@
+import os
+from contextlib import nullcontext
 from typing import Any, AsyncGenerator
 
 import httpx
 
 from app.core.config import get_settings
 from app.core.exceptions import AppException
+from app.core.yes24_budget import upstream_budget
 
 
 class Yes24Client:
@@ -26,11 +29,24 @@ class Yes24Client:
                 message="도서 조회 서비스를 이용할 수 없습니다.",
             )
 
+        settings = get_settings() if os.environ.get("APP_ENV") == "production" else None
+        guard = upstream_budget.reserve(settings) if settings is not None else nullcontext()
         try:
-            response = await self.client.get(
-                path,
-                params=params,
-            )
+            with guard:
+                response = await self.client.get(path, params=params)
+                if response.status_code == 429 and settings is not None:
+                    try:
+                        error = response.json()
+                    except (ValueError, RecursionError):
+                        error = None
+                    daily = isinstance(error, dict) and error.get("errorCode") == "RATE_002"
+                    wait = upstream_budget.pause_after_429(response.headers.get("Retry-After"), daily=daily)
+                    raise AppException(
+                        status_code=503,
+                        code="UPSTREAM_UNAVAILABLE",
+                        message="YES24 서비스를 잠시 후 이용해 주세요.",
+                        headers={"Retry-After": str(wait)},
+                    )
 
         except httpx.RequestError as exc:
             raise AppException(

@@ -161,6 +161,7 @@ async def register_library(
     if duplicate is not None:
         raise duplicate_library_item()
 
+    await db.rollback()
     # 실제로 존재하는 상품인지 외부 API로 확인
     detail = await get_book_detail(
         client=client,
@@ -250,6 +251,7 @@ async def get_library_item(
         raise library_not_found()
 
     item, book = row
+    await db.commit()  # Preserve loaded scalars/tags while releasing the read transaction.
 
     detail = await fetch_optional_metadata(
         client=client,
@@ -300,6 +302,8 @@ async def get_library_list(
             **period_kwargs,
         )
     )
+
+    await db.commit()
 
     # 한 요청에서 동시에 실행되는
     # YES24 호출은 최대 4개로 제한

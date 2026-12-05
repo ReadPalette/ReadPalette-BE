@@ -1,0 +1,17 @@
+{$PUBLIC_SITE} {
+	@apiDocs path /docs /docs/* /redoc /redoc/* /openapi.json
+	handle @apiDocs {
+		respond 404
+	}
+	handle /api/v1/* {
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+	handle /health {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy fe:3000
+	}
+}

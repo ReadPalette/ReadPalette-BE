@@ -1,0 +1,119 @@
+name: readpalette-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-api: &api
+  image: readpalette-api-prod:local
+  environment: &api-env
+    DB_HOST: db
+    MYSQL_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE}
+    MYSQL_USER: ${MYSQL_USER:?set MYSQL_USER}
+    MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
+    JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY}
+  networks: [data, web]
+  logging: *logging
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER:?set MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}
+    command: [--character-set-server=utf8mb4, --collation-server=utf8mb4_unicode_ci]
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks: [data]
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", '[ "$$MYSQL_PASSWORD" != "$$MYSQL_ROOT_PASSWORD" ] && MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" --execute="SELECT 1" >/dev/null']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  migrate:
+    <<: *api
+    profiles: [ops]
+    command: [alembic, upgrade, head]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *api
+    build: .
+    environment:
+      <<: *api-env
+      APP_ENV: production
+      PRODUCTION_ALLOWED_HOST: ${PRODUCTION_ALLOWED_HOST:?set PRODUCTION_ALLOWED_HOST}
+      YES24_API_KEY: ${YES24_API_KEY:-}
+      YES24_LIVE_ENABLED: ${YES24_LIVE_ENABLED:-false}
+      YES24_DAILY_BUDGET: ${YES24_DAILY_BUDGET:-18000}
+      YES24_SECOND_BUDGET: ${YES24_SECOND_BUDGET:-8}
+      YES24_MINUTE_BUDGET: ${YES24_MINUTE_BUDGET:-480}
+      YES24_CONCURRENCY: ${YES24_CONCURRENCY:-4}
+    volumes:
+      - limiter_state:/var/lib/readpalette
+    restart: unless-stopped
+    command: [uvicorn, app.main:app, --host, "0.0.0.0", --port, "8000", --workers, "1", --forwarded-allow-ips, "172.30.54.10", --no-access-log]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/db', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  fe:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.fe
+      additional_contexts:
+        frontend: ${FE_SOURCE_DIR:?set FE_SOURCE_DIR}
+    restart: unless-stopped
+    networks: [web]
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PUBLIC_SITE: ${PUBLIC_SITE:?set PUBLIC_SITE}
+    ports:
+      - "${PUBLISH_BIND:-127.0.0.1}:${HTTP_PORT:-80}:80"
+      - "${PUBLISH_BIND:-127.0.0.1}:${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      web:
+        ipv4_address: 172.30.54.10
+    logging: *logging
+    depends_on:
+      api:
+        condition: service_healthy
+      fe:
+        condition: service_started
+
+networks:
+  data:
+    internal: true
+  web:
+    ipam:
+      config:
+        - subnet: 172.30.54.0/24
+
+volumes:
+  limiter_state:
+  mysql_data:
+  caddy_data:
+  caddy_config:

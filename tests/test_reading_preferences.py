@@ -241,12 +241,12 @@ async def test_external_concurrency_and_request_local_deduplication(monkeypatch)
 
     mock = AsyncMock(side_effect=lookup)
     monkeypatch.setattr(service, "_lookup_category", mock)
-    item_ids = [*range(57), 1, 2, 3]
+    item_ids = [*range(1, 241), 1, 2, 3]
     categories = await asyncio.wait_for(service._load_categories(None, item_ids), timeout=2)
     assert peak == 4
-    assert len(categories) == mock.await_count == 57
+    assert len(categories) == mock.await_count == 240
     await service._load_categories(None, [1])
-    assert mock.await_count == 58
+    assert mock.await_count == 241
 
 
 @pytest.mark.parametrize("category", [None, "국내도서", "eBook-", "국내도서- -소설", "과학", "기타-소설", "국내도서-001"])
