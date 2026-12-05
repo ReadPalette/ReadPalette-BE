@@ -47,3 +47,12 @@ Chrome, FE 프로덕션 빌드, FastAPI, 독립 MySQL 8.4 및 합성 YES24 응�
 ## 백엔드 검사 결과
 
 격리 MySQL 8.4 통합 19개와 OpenAPI 계약 2개를 포함한 전체 pytest 454개가 통과했다. Poetry lock, pip check, diff 검사도 통과했다. 마이그레이션 head는 e31b6a492cf0이다. 기존 개발 DB와 볼륨은 사용하지 않았다.
+
+## 최종 병합 전 통합 검증
+
+`chore/pre-merge-verification`에서 `fix/production-security` 4cff03ecf743435031bc27db53e316c8e45fe79c와 `chore/final-integration` 93ac6a4ab2ff660f3553d864a87693177d858520의 서재 트랜잭션 개선을 함께 검증했다. 운영 Compose 구성은 보안 브랜치가 상속한 `chore/deployment` 9a506f80a150fb69a181ad75d9a8ba71f9e9f794가 기준이다.
+
+- 전체 pytest 490개 통과. 실제 독립 MySQL 8.4 통합 19개와 OpenAPI 계약 테스트 2개 포함. 업무 API 35개와 Alembic head e31b6a492cf0 확인.
+- Poetry lock, pip check, Docker Compose config, git diff --check 통과.
+- 격리 Linux ARM64 Docker에서 API, FE, MySQL, Caddy 기동. HTTPS FE와 /health, 내부 /health/db는 200, 문서 경로는 404, 미인증은 401, 외부 비활성화 상태는 503, HTTP에서 HTTPS로는 308 확인.
+- Mock `RATE_002`와 `Retry-After: 1`을 KST 자정 4초 전에 주입했다. 저장 실패를 재현한 뒤 새 ARM64 프로세스에서 미완료 기록이 남아 외부 전송이 0건임을 확인했다.

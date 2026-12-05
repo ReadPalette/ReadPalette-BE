@@ -36,7 +36,7 @@ dc logs --tail 100 api db caddy
 
 기본키 공식 한도는 일 20,000회 및 초당 10회다. 초기 운영에는 `YES24_DAILY_BUDGET=18000`, `YES24_SECOND_BUDGET=8`, `YES24_MINUTE_BUDGET=480`, `YES24_CONCURRENCY=4`를 사용한다. [YES24 공식 호출 한도](https://developers.yes24.com/docs#rate-limit)
 
-기존 Compose 프로젝트와 `limiter_state` 볼륨을 재사용한다. 이 볼륨의 `yes24-budget.json`은 MySQL 백업과 별도로 보존한다. 상태 복구가 필요하면 실제 호출을 비활성화하고 YES24 이용 현황과 상태 파일을 먼저 대조한다. 카운터 영속화 이전의 당일 호출은 자동 인계되지 않으므로, 첫 활성화는 KST 자정 이후에 진행하거나 YES24에 표시된 당일 잔여량에 맞춰 예산을 낮춘다. [운영 보안 정책](production-security.md)
+컨테이너를 재생성하거나 이미지를 롤백할 때도 동일한 Compose 프로젝트와 `limiter_state` 영구 볼륨을 보존한다. 운영 YES24 API Key는 이 서버 전용이며, 다른 서버·프로젝트 또는 개발 도구에 공유하지 않는다. 이 볼륨의 `yes24-budget.json`은 MySQL 백업과 별도로 보존한다. 상태 복구가 필요하면 실제 호출을 비활성화하고 YES24 이용 현황과 상태 파일을 먼저 대조한다. 카운터 영속화 이전의 당일 호출은 자동 인계되지 않으므로, 첫 활성화는 KST 자정 이후에 진행하거나 YES24에 표시된 당일 잔여량에 맞춰 예산을 낮춘다. [운영 보안 정책](production-security.md)
 
 ## 백업 및 복원 리허설
 

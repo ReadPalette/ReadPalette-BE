@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from types import SimpleNamespace
@@ -191,7 +192,8 @@ def test_slow_storage_does_not_shift_the_live_dispatch_window(clock, live_settin
 
     def slow_save(state, path):
         save(state, path)
-        clock.now += 2 * yes24_budget.SECOND
+        if state.pending:
+            clock.now += 2 * yes24_budget.SECOND
 
     monkeypatch.setattr(yes24_budget.BudgetState, "save", slow_save)
     reserve(budget, settings)
@@ -314,6 +316,8 @@ async def test_timeout_and_failure_are_charged(clock, mock_production, tmp_path)
     (None, "RATE_001", 60),
     ("bad", "RATE_001", 60),
     (None, "RATE_002", 4),
+    ("1", "RATE_002", 4),
+    ("10", "RATE_002", 10),
 ])
 @pytest.mark.asyncio
 async def test_upstream_429_pauses_next_attempts_even_after_restart(
@@ -345,6 +349,62 @@ async def test_upstream_429_pauses_next_attempts_even_after_restart(
         clock.now += 1
         assert await Yes24Client(client).get("books") == {}
     assert calls == 2
+
+
+@pytest.mark.asyncio
+async def test_failed_429_finalize_blocks_transport_after_restart(
+    clock, mock_production, monkeypatch, tmp_path,
+):
+    budget = yes24_budget.UpstreamBudget()
+    mock_production(budget)
+    save = yes24_budget.BudgetState.save
+
+    def fail_cooldown_save(state, path):
+        if state.blocked_until:
+            raise OSError("synthetic cooldown write failure")
+        save(state, path)
+
+    monkeypatch.setattr(yes24_budget.BudgetState, "save", fail_cooldown_save)
+    calls = 0
+
+    def upstream(request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(429, headers={"Retry-After": "1"}, json={"errorCode": "RATE_002"})
+
+    async with mock_client(upstream) as client:
+        with pytest.raises(AppException) as error:
+            await Yes24Client(client).get("books")
+        assert error.value.headers == {"Retry-After": "4"}
+        assert budget.storage_failed
+        state = yes24_budget.BudgetState.load(tmp_path / yes24_budget.STATE_FILENAME, datetime.now(KST).date())
+        assert state.pending == 1
+        assert state.blocked_until == 0
+
+        # Disk writes recover, but a worker cannot know the missing cooldown.
+        monkeypatch.setattr(yes24_budget.BudgetState, "save", save)
+        mock_production(yes24_budget.UpstreamBudget())
+        clock.now += 120 * yes24_budget.SECOND
+        with pytest.raises(AppException) as blocked:
+            await Yes24Client(client).get("books")
+        assert blocked.value.status_code == 503
+        assert blocked.value.code == "UPSTREAM_UNAVAILABLE"
+    assert calls == 1
+
+
+def test_budget_loads_previous_state_and_closes_overlapping_reservations(clock, live_settings, tmp_path):
+    state = {"day": "2026-12-04", "used": 17, "recent": [], "blocked_until": 0}
+    path = tmp_path / yes24_budget.STATE_FILENAME
+    path.write_text(json.dumps({"checksum": yes24_budget._checksum(state), "state": state}))
+
+    budget = yes24_budget.UpstreamBudget()
+    settings = live_settings()
+    with budget.reserve(settings):
+        with budget.reserve(settings):
+            assert yes24_budget.BudgetState.load(path, datetime.now(KST).date()).pending == 2
+        assert yes24_budget.BudgetState.load(path, datetime.now(KST).date()).pending == 1
+    updated = yes24_budget.BudgetState.load(path, datetime.now(KST).date())
+    assert (updated.used, updated.pending) == (19, 0)
 
 
 @pytest.mark.asyncio

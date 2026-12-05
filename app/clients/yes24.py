@@ -34,6 +34,19 @@ class Yes24Client:
         try:
             with guard:
                 response = await self.client.get(path, params=params)
+                if response.status_code == 429 and settings is not None:
+                    try:
+                        error = response.json()
+                    except (ValueError, RecursionError):
+                        error = None
+                    daily = isinstance(error, dict) and error.get("errorCode") == "RATE_002"
+                    wait = upstream_budget.pause_after_429(response.headers.get("Retry-After"), daily=daily)
+                    raise AppException(
+                        status_code=503,
+                        code="UPSTREAM_UNAVAILABLE",
+                        message="YES24 서비스를 잠시 후 이용해 주세요.",
+                        headers={"Retry-After": str(wait)},
+                    )
 
         except httpx.RequestError as exc:
             raise AppException(
@@ -49,15 +62,7 @@ class Yes24Client:
 
             headers = None
 
-            if response.status_code == 429 and settings is not None:
-                try:
-                    error = response.json()
-                except ValueError:
-                    error = None
-                daily = isinstance(error, dict) and error.get("errorCode") == "RATE_002"
-                wait = upstream_budget.pause_after_429(settings, retry_after, daily=daily)
-                headers = {"Retry-After": str(wait)}
-            elif (
+            if (
                 retry_after
                 and retry_after.isascii()
                 and retry_after.isdecimal()

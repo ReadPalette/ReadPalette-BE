@@ -49,6 +49,7 @@ class BudgetState:
     used: int = 0
     recent: list[int] = field(default_factory=list)
     blocked_until: int = 0
+    pending: int = 0
 
     @classmethod
     def load(cls, path: Path, today: date):
@@ -63,7 +64,10 @@ class BudgetState:
         if not isinstance(envelope, dict) or set(envelope) != {"checksum", "state"}:
             raise ValueError("Invalid YES24 budget file")
         payload = envelope["state"]
-        if not isinstance(payload, dict) or set(payload) != {"day", "used", "recent", "blocked_until"}:
+        previous_fields = {"day", "used", "recent", "blocked_until"}
+        if not isinstance(payload, dict) or set(payload) not in (
+            previous_fields, previous_fields | {"pending"},
+        ):
             raise ValueError("Invalid YES24 budget fields")
         if envelope["checksum"] != _checksum(payload):
             raise ValueError("Invalid YES24 budget checksum")
@@ -75,6 +79,8 @@ class BudgetState:
             or not 0 <= state.used <= YES24_BASIC_DAILY_LIMIT
             or type(state.blocked_until) is not int
             or state.blocked_until < 0
+            or type(state.pending) is not int
+            or state.pending < 0
             or not isinstance(state.recent, list)
             or len(state.recent) > YES24_BASIC_SECOND_LIMIT * 60
             or any(type(timestamp) is not int or timestamp <= 0 for timestamp in state.recent)
@@ -132,6 +138,7 @@ class UpstreamBudget:
         self.blocked_until = 0
         self.dispatched: deque[int] = deque()
         self.startup_until = 0
+        self.storage_failed = False
 
     def start_worker(self) -> None:
         # An attempt from the previous process may have left just after its reservation.
@@ -142,6 +149,8 @@ class UpstreamBudget:
         if not settings.YES24_LIVE_ENABLED:
             raise AppException(503, "UPSTREAM_UNAVAILABLE", "도서 조회 서비스가 비활성화되어 있습니다.")
 
+        if self.storage_failed:
+            raise _unavailable("도서 조회 한도를 확인할 수 없습니다.", FALLBACK_COOLDOWN)
         now = time_ns()
         tick = monotonic_ns()
         today = _local_time(now)
@@ -150,6 +159,8 @@ class UpstreamBudget:
             self.dispatched.popleft()
         try:
             state = BudgetState.load(path, today.date())
+            if state.pending != self.active:
+                raise ValueError("Unresolved YES24 attempts from a previous worker")
             if state.day > today.date().isoformat():
                 raise ValueError("YES24 budget date is in the future")
             if state.day != today.date().isoformat():
@@ -173,6 +184,7 @@ class UpstreamBudget:
                 raise _unavailable("도서 조회 한도에 도달했습니다.", _seconds(wait))
 
             state.used += 1
+            state.pending += 1
             state.recent.append(now)
             state.recent.sort()
             state.save(path)
@@ -185,22 +197,29 @@ class UpstreamBudget:
         try:
             yield
         finally:
+            # A failed write leaves the reservation open on disk. A new worker
+            # cannot admit traffic while the previous response is unresolved.
+            if not self.storage_failed:
+                try:
+                    state = BudgetState.load(path, today.date())
+                    if state.pending != self.active:
+                        raise ValueError("Inconsistent pending YES24 attempts")
+                    state.blocked_until = max(state.blocked_until, self.blocked_until)
+                    state.pending -= 1
+                    state.save(path)
+                except (OSError, TypeError, ValueError, RecursionError) as exc:
+                    self.storage_failed = True
+                    logger.error("Could not finalize YES24 budget state (%s)", type(exc).__name__)
             self.active -= 1
 
-    def pause_after_429(self, settings: Settings, retry_after: str | None, *, daily: bool) -> int:
+    def pause_after_429(self, retry_after: str | None, *, daily: bool) -> int:
         now = time_ns()
-        today = _local_time(now)
-        fallback = _seconds(_midnight(today) - now) if daily else FALLBACK_COOLDOWN
-        wait = _retry_after(retry_after, now, fallback)
-        self.blocked_until = max(self.blocked_until, now + wait * SECOND)
-        path = Path(settings.LIMITER_LOCK_PATH).with_name(STATE_FILENAME)
-        try:
-            state = BudgetState.load(path, today.date())
-            state.blocked_until = max(state.blocked_until, self.blocked_until)
-            state.save(path)
-            self.blocked_until = state.blocked_until
-        except (OSError, TypeError, ValueError, RecursionError) as exc:
-            logger.error("Could not persist YES24 cooldown (%s)", type(exc).__name__)
+        wait = _retry_after(retry_after, now, 0 if daily else FALLBACK_COOLDOWN)
+        deadline = now + wait * SECOND
+        if daily:
+            deadline = max(deadline, _midnight(_local_time(now)))
+        self.blocked_until = max(self.blocked_until, deadline)
+        # The reservation records this deadline and clears pending in one write.
         return _seconds(self.blocked_until - now)
 
 
