@@ -8,13 +8,12 @@ x-logging: &logging
 
 x-api: &api
   image: readpalette-api-prod:local
-  environment:
+  environment: &api-env
     DB_HOST: db
     MYSQL_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE}
     MYSQL_USER: ${MYSQL_USER:?set MYSQL_USER}
     MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
     JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY}
-    YES24_API_KEY: ${YES24_API_KEY:-}
   networks: [data, web]
   logging: *logging
 
@@ -33,7 +32,7 @@ services:
     networks: [data]
     logging: *logging
     healthcheck:
-      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" --execute="SELECT 1" >/dev/null']
+      test: ["CMD-SHELL", '[ "$$MYSQL_PASSWORD" != "$$MYSQL_ROOT_PASSWORD" ] && MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP -h 127.0.0.1 -u "$$MYSQL_USER" "$$MYSQL_DATABASE" --execute="SELECT 1" >/dev/null']
       interval: 5s
       timeout: 5s
       retries: 20
@@ -50,6 +49,17 @@ services:
   api:
     <<: *api
     build: .
+    environment:
+      <<: *api-env
+      APP_ENV: production
+      PRODUCTION_ALLOWED_HOST: ${PRODUCTION_ALLOWED_HOST:?set PRODUCTION_ALLOWED_HOST}
+      YES24_API_KEY: ${YES24_API_KEY:-}
+      YES24_LIVE_ENABLED: ${YES24_LIVE_ENABLED:-false}
+      YES24_DAILY_BUDGET: ${YES24_DAILY_BUDGET:-0}
+      YES24_MINUTE_BUDGET: ${YES24_MINUTE_BUDGET:-0}
+      YES24_CONCURRENCY: ${YES24_CONCURRENCY:-0}
+    volumes:
+      - limiter_state:/var/lib/readpalette
     restart: unless-stopped
     command: [uvicorn, app.main:app, --host, "0.0.0.0", --port, "8000", --workers, "1", --forwarded-allow-ips, "172.30.54.10", --no-access-log]
     depends_on:
@@ -102,6 +112,7 @@ networks:
         - subnet: 172.30.54.0/24
 
 volumes:
+  limiter_state:
   mysql_data:
   caddy_data:
   caddy_config:

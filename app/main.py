@@ -1,6 +1,11 @@
-from contextlib import asynccontextmanager
+import os
+from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import FastAPI
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from app.core.config import get_settings
+from app.core.production import RequestLimits, limit_request, single_worker
 
 from app.core.database import close_db
 from app.core.exceptions import (
@@ -21,12 +26,18 @@ from app.routers import (
 )
 
 
+production = os.environ.get("APP_ENV") == "production"
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    try:
-        yield
-    finally:
-        await close_db()
+    lock = single_worker(get_settings().LIMITER_LOCK_PATH) if production else nullcontext()
+    with lock:
+        app.state.request_limits = RequestLimits()
+        try:
+            yield
+        finally:
+            await close_db()
 
 
 app = FastAPI(
@@ -34,10 +45,18 @@ app = FastAPI(
     description="독서 취향 분석 및 맞춤 도서 추천 서비스",
     version="0.1.0",
     lifespan=lifespan,
+    **({"docs_url": None, "redoc_url": None, "openapi_url": None} if production else {}),
 )
 
 
 register_exception_handlers(app)
+if production:
+    app.middleware("http")(limit_request)
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=[get_settings().PRODUCTION_ALLOWED_HOST, "api", "localhost", "127.0.0.1"],
+        www_redirect=False,
+    )
 
 app.include_router(health.router)
 app.include_router(auth.router)

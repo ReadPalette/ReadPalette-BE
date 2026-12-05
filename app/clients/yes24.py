@@ -1,9 +1,12 @@
+import os
+from contextlib import nullcontext
 from typing import Any, AsyncGenerator
 
 import httpx
 
 from app.core.config import get_settings
 from app.core.exceptions import AppException
+from app.core.production import upstream_budget
 
 
 class Yes24Client:
@@ -26,11 +29,13 @@ class Yes24Client:
                 message="도서 조회 서비스를 이용할 수 없습니다.",
             )
 
+        guard = (
+            upstream_budget.reserve(get_settings())
+            if os.environ.get("APP_ENV") == "production" else nullcontext()
+        )
         try:
-            response = await self.client.get(
-                path,
-                params=params,
-            )
+            with guard:
+                response = await self.client.get(path, params=params)
 
         except httpx.RequestError as exc:
             raise AppException(
