@@ -6,7 +6,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.exceptions import AppException
-from app.core.production import upstream_budget
+from app.core.yes24_budget import upstream_budget
 
 
 class Yes24Client:
@@ -29,10 +29,8 @@ class Yes24Client:
                 message="도서 조회 서비스를 이용할 수 없습니다.",
             )
 
-        guard = (
-            upstream_budget.reserve(get_settings())
-            if os.environ.get("APP_ENV") == "production" else nullcontext()
-        )
+        settings = get_settings() if os.environ.get("APP_ENV") == "production" else None
+        guard = upstream_budget.reserve(settings) if settings is not None else nullcontext()
         try:
             with guard:
                 response = await self.client.get(path, params=params)
@@ -51,7 +49,15 @@ class Yes24Client:
 
             headers = None
 
-            if (
+            if response.status_code == 429 and settings is not None:
+                try:
+                    error = response.json()
+                except ValueError:
+                    error = None
+                daily = isinstance(error, dict) and error.get("errorCode") == "RATE_002"
+                wait = upstream_budget.pause_after_429(settings, retry_after, daily=daily)
+                headers = {"Retry-After": str(wait)}
+            elif (
                 retry_after
                 and retry_after.isascii()
                 and retry_after.isdecimal()

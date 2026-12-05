@@ -8,6 +8,8 @@ from sqlalchemy.engine import URL
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+YES24_BASIC_DAILY_LIMIT = 20_000
+YES24_BASIC_SECOND_LIMIT = 10
 
 
 class Settings(BaseSettings):
@@ -28,6 +30,7 @@ class Settings(BaseSettings):
     YES24_BASE_URL: str = "https://apis.yes24.com/v1"
     YES24_LIVE_ENABLED: bool = False
     YES24_DAILY_BUDGET: int = Field(default=0, ge=0)
+    YES24_SECOND_BUDGET: int = Field(default=0, ge=0)
     YES24_MINUTE_BUDGET: int = Field(default=0, ge=0)
     YES24_CONCURRENCY: int = Field(default=0, ge=0)
 
@@ -56,11 +59,20 @@ class Settings(BaseSettings):
         host = self.PRODUCTION_ALLOWED_HOST
         if not host or any(not (character.isascii() and (character.isalnum() or character in ".-")) for character in host):
             raise ValueError("PRODUCTION_ALLOWED_HOST must be a hostname or IPv4 address.")
+        if (
+            self.YES24_DAILY_BUDGET > YES24_BASIC_DAILY_LIMIT
+            or self.YES24_SECOND_BUDGET > YES24_BASIC_SECOND_LIMIT
+            or self.YES24_MINUTE_BUDGET > 60 * YES24_BASIC_SECOND_LIMIT
+        ):
+            raise ValueError("Configured YES24 budgets exceed the basic key limits.")
         if self.YES24_LIVE_ENABLED:
             if not self.YES24_API_KEY.get_secret_value().strip():
                 raise ValueError("YES24_API_KEY is required when live lookup is enabled.")
-            if not 0 < self.YES24_CONCURRENCY <= self.YES24_MINUTE_BUDGET <= self.YES24_DAILY_BUDGET:
-                raise ValueError("Configure positive YES24 concurrency, minute and daily limits.")
+            if (
+                self.YES24_CONCURRENCY <= 0
+                or not 0 < self.YES24_SECOND_BUDGET <= self.YES24_MINUTE_BUDGET <= self.YES24_DAILY_BUDGET
+            ):
+                raise ValueError("Configure positive YES24 concurrency and ordered second, minute and daily limits.")
         return self
 
     @property

@@ -9,7 +9,7 @@
 
 개발 Compose와 운영 Compose의 프로젝트 및 볼륨은 별개다. Caddy만 호스트에 HTTP/HTTPS를 게시하며 기본 바인딩은 127.0.0.1이다. Caddy는 같은 출처 /api/v1 요청을 api:8000으로 전달한다. DB는 내부 네트워크에서만 접근 가능하다. 로그는 컨테이너별 10 MB 파일 3개로 제한한다. DB와 Caddy 인증서 볼륨은 재배포 중 유지한다.
 
-Issue #3 확인 전에는 loopback 바인딩과 빈 YES24_API_KEY를 유지한다. 이후 DNS와 HTTPS 인증서 발급 가능 여부를 확인하고 공개 설정을 진행한다. OCI NSG와 Ubuntu 방화벽에서 SSH는 관리 CIDR로 제한하고, 공개를 승인한 후 80/443만 열어 준다. 3306 및 8000은 허용하지 않는다. Caddy로 직접 들어오는 트래픽을 전제로 한 구성이다. 로드밸런서를 추가할 때는 신뢰할 프록시 체인을 다시 검증한다.
+검증에서는 loopback 바인딩, 빈 `YES24_API_KEY`, `YES24_LIVE_ENABLED=false`를 유지한다. 실제 발급 키는 기본키이며, 공개 운영 전 DNS와 HTTPS 인증서 발급 가능 여부를 확인한다. OCI NSG와 Ubuntu 방화벽에서 SSH는 관리 CIDR로 제한하고, 공개를 승인한 후 80/443만 열어 준다. 3306 및 8000은 허용하지 않는다. Caddy로 직접 들어오는 트래픽을 전제로 한 구성이다. 로드밸런서를 추가할 때는 신뢰할 프록시 체인을 다시 검증한다.
 
 ## 배포와 재배포
 
@@ -31,6 +31,12 @@ dc logs --tail 100 api db caddy
 ```
 
 기준 Alembic head는 e31b6a492cf0이다. 최초 배포에서도 DB가 정상 상태에 도달한 뒤 명시적으로 마이그레이션한다. 운영에서 자동 downgrade를 실행하지 않는다. 애플리케이션 이미지로 롤백할 때는 이전 이미지의 DB 호환성을 확인하고, 스키마 복구가 필요하면 별도 검증한 백업을 새 DB에 복원한 뒤 전환한다.
+
+## YES24 요청 예산과 배포 시 보존 데이터
+
+기본키 공식 한도는 일 20,000회 및 초당 10회다. 초기 운영에는 `YES24_DAILY_BUDGET=18000`, `YES24_SECOND_BUDGET=8`, `YES24_MINUTE_BUDGET=480`, `YES24_CONCURRENCY=4`를 사용한다. [YES24 공식 호출 한도](https://developers.yes24.com/docs#rate-limit)
+
+기존 Compose 프로젝트와 `limiter_state` 볼륨을 재사용한다. 이 볼륨의 `yes24-budget.json`은 MySQL 백업과 별도로 보존한다. 상태 복구가 필요하면 실제 호출을 비활성화하고 YES24 이용 현황과 상태 파일을 먼저 대조한다. 카운터 영속화 이전의 당일 호출은 자동 인계되지 않으므로, 첫 활성화는 KST 자정 이후에 진행하거나 YES24에 표시된 당일 잔여량에 맞춰 예산을 낮춘다. [운영 보안 정책](production-security.md)
 
 ## 백업 및 복원 리허설
 

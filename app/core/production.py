@@ -1,7 +1,6 @@
 """Single-worker deployment limits. These request limits are app policy, not vendor quotas."""
 from collections import deque
 from contextlib import contextmanager
-from datetime import datetime, timedelta
 from time import monotonic
 from math import ceil
 import fcntl
@@ -9,8 +8,7 @@ import fcntl
 from fastapi import Request
 from jwt.exceptions import InvalidTokenError
 
-from app.core.exceptions import AppException, error_response
-from app.core.reading_dates import KST
+from app.core.exceptions import error_response
 from app.core.security import decode_access_token
 
 
@@ -85,44 +83,3 @@ def single_worker(path: str):
         except BlockingIOError as exc:
             raise RuntimeError("Production API requires one worker per mounted limiter volume.") from exc
         yield
-
-
-class UpstreamBudget:
-    def __init__(self):
-        self.window: deque[float] = deque()
-        self.day = None
-        self.used = 0
-        self.active = 0
-
-    @contextmanager
-    def reserve(self, settings):
-        if not settings.YES24_LIVE_ENABLED:
-            raise AppException(503, "UPSTREAM_UNAVAILABLE", "도서 조회 서비스가 비활성화되어 있습니다.")
-        now = monotonic()
-        today = datetime.now(KST)
-        if self.day != today.date():
-            self.day = today.date()
-            self.used = 0
-        while self.window and self.window[0] <= now - 60:
-            self.window.popleft()
-        wait = 0
-        if self.used >= settings.YES24_DAILY_BUDGET:
-            tomorrow = (today + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
-            wait = ceil((tomorrow - today).total_seconds())
-        elif len(self.window) >= settings.YES24_MINUTE_BUDGET:
-            wait = max(1, ceil(60 - now + self.window[0]))
-        elif self.active >= settings.YES24_CONCURRENCY:
-            wait = 1
-        if wait:
-            raise AppException(503, "UPSTREAM_UNAVAILABLE", "도서 조회 한도에 도달했습니다.",
-                               headers={"Retry-After": str(wait)})
-        self.active += 1
-        self.used += 1
-        self.window.append(now)
-        try:
-            yield
-        finally:
-            self.active -= 1
-
-
-upstream_budget = UpstreamBudget()

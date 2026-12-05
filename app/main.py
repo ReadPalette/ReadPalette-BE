@@ -6,6 +6,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.core.config import get_settings
 from app.core.production import RequestLimits, limit_request, single_worker
+from app.core.yes24_budget import upstream_budget
 
 from app.core.database import close_db
 from app.core.exceptions import (
@@ -33,6 +34,8 @@ production = os.environ.get("APP_ENV") == "production"
 async def lifespan(app: FastAPI):
     lock = single_worker(get_settings().LIMITER_LOCK_PATH) if production else nullcontext()
     with lock:
+        if production:
+            upstream_budget.start_worker()
         app.state.request_limits = RequestLimits()
         try:
             yield
