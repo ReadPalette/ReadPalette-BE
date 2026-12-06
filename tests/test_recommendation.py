@@ -45,7 +45,11 @@ def set_profile(monkeypatch, *, rated_count=3, categories=(), tags=(), partial=F
             partial=partial, categories=list(categories), tags=list(tags),
         )
 
+    async def count_rated_completed_books(db, user_id):
+        return rated_count
+
     monkeypatch.setattr(service, "preferences", preferences)
+    monkeypatch.setattr(service, "count_rated_completed_books", count_rated_completed_books)
 
 
 def book(item_id, category=None):
@@ -273,3 +277,43 @@ def test_enough_candidates_survive_one_product_type_failure(recommendation_clien
     assert body["strategy"] == "PREFERENCE" and body["partial"] is True
     assert body["items"][0]["score"] == 80.0
     assert upstream.await_count == 2
+
+
+@pytest.mark.parametrize("unrated", [0, 48, 238])
+def test_real_rating_count_below_threshold_skips_all_completed_detail_lookups(
+    recommendation_client, preferences_client, unrated,
+):
+    client, db, upstream = recommendation_client
+    _, connection, _, _ = preferences_client
+    # The fixture already has one rated completed book for each of two users.
+    connection.execute(text("INSERT INTO books VALUES (5,105)"))
+    connection.execute(text("INSERT INTO library_items VALUES (5,1,5,'COMPLETED',4)"))
+    for item_id in range(6, 6 + unrated):
+        connection.execute(text("INSERT INTO books VALUES (:id,:product)"),
+                           {"id": item_id, "product": 1000 + item_id})
+        connection.execute(text("INSERT INTO library_items VALUES (:id,1,:id,'COMPLETED',NULL)"),
+                           {"id": item_id})
+
+    def handler(request):
+        if request.url.path == "/category/list":
+            return domestic_category()
+        assert request.url.path == "/category/bestseller"
+        db.rollback.assert_awaited()
+        return response(request, [book(101), book(302)])
+
+    upstream.side_effect = handler
+    body = client.get(URL, params={"limit": 1}, headers=headers()).json()
+    assert body["strategy"] == "POPULAR"
+    assert body["partial"] is False
+    assert [item["book"]["yes24_item_id"] for item in body["items"]] == [302]
+    assert upstream.await_count == 2
+
+
+def test_partial_popular_profile_below_threshold_reflects_only_attempted_sources(
+    recommendation_client,
+):
+    client, _, upstream = recommendation_client
+    upstream.return_value = httpx.Response(503)
+    failed = client.get(URL, headers=headers())
+    assert failed.status_code == 503
+    assert [call.args[0].url.path for call in upstream.await_args_list] == ["/category/list"]

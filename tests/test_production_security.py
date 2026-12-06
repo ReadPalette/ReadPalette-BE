@@ -423,3 +423,46 @@ async def test_disabled_yes24_never_reaches_transport(monkeypatch):
         with pytest.raises(AppException) as error:
             await Yes24Client(client).get("books")
     assert error.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_metadata_cache_charges_one_miss_and_never_bypasses_upstream_budget(
+    clock, mock_production, monkeypatch,
+):
+    from app.services import book_metadata
+    from app.services.book import get_book_detail
+
+    settings = mock_production(yes24_budget.UpstreamBudget())
+    settings.YES24_METADATA_CACHE_TTL_SECONDS = 10
+    monkeypatch.setattr(book_metadata, "get_settings", lambda: settings)
+    book_metadata._cache_for.cache_clear()
+    calls = []
+
+    async def upstream(request):
+        item_id = int(request.url.params["query"])
+        calls.append(item_id)
+        return httpx.Response(200, json={
+            "success": True, "data": {"items": [{"itemId": item_id, "title": "Synthetic"}]},
+        })
+
+    try:
+        async with mock_client(upstream) as http:
+            client = Yes24Client(http)
+
+            async def read(item_id):
+                return await book_metadata.get_display_metadata(
+                    client, item_id, lambda: get_book_detail(client, item_id),
+                )
+
+            assert (await read(1)).yes24_item_id == 1
+            for _ in range(10):
+                assert (await read(1)).yes24_item_id == 1
+            for item_id in range(2, 9):
+                await read(item_id)
+            with pytest.raises(AppException) as blocked:
+                await read(9)
+            assert blocked.value.status_code == 503
+            assert blocked.value.headers["Retry-After"] == "1"
+            assert calls == list(range(1, 9))
+    finally:
+        book_metadata._cache_for.cache_clear()

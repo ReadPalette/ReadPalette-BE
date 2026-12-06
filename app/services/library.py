@@ -29,6 +29,7 @@ from app.services.book import (
     get_book_detail,
     upstream_error,
 )
+from app.services.book_metadata import BookMetadata, get_display_metadata
 
 
 def library_not_found() -> AppException:
@@ -71,7 +72,7 @@ def calculate_progress(
 def build_library_response(
     item: LibraryItem,
     book: Book,
-    detail: BookDetail | None,
+    detail: BookDetail | BookMetadata | None,
     tags: list[TagSummary] | None = None,
 ) -> LibraryItemResponse:
 
@@ -130,12 +131,13 @@ def build_library_response(
 async def fetch_optional_metadata(
     client: Yes24Client,
     yes24_item_id: int,
-) -> BookDetail | None:
+) -> BookDetail | BookMetadata | None:
 
     try:
-        return await get_book_detail(
-            client=client,
-            item_id=yes24_item_id,
+        return await get_display_metadata(
+            client,
+            yes24_item_id,
+            lambda: get_book_detail(client=client, item_id=yes24_item_id),
         )
 
     except AppException as exc:
