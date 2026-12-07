@@ -1,0 +1,49 @@
+services:
+  api:
+    environment:
+      PRODUCTION_ALLOWED_HOST: ${TUNNEL_HOST:-inactive.invalid}
+      YES24_API_KEY: ${YES24_API_KEY:-}
+      YES24_LIVE_ENABLED: ${TUNNEL_YES24_LIVE_ENABLED:-false}
+      YES24_DAILY_BUDGET: "18000"
+      YES24_SECOND_BUDGET: "8"
+      YES24_MINUTE_BUDGET: "480"
+      YES24_CONCURRENCY: "4"
+      YES24_METADATA_CACHE_TTL_SECONDS: ${TUNNEL_YES24_METADATA_CACHE_TTL_SECONDS:-0}
+
+  caddy:
+    ports: !reset []
+    environment:
+      TUNNEL_HOST: ${TUNNEL_HOST:-inactive.invalid}
+    volumes:
+      - ./deploy/Caddyfile.tunnel:/etc/caddy/Caddyfile:ro
+    networks:
+      tunnel_origin:
+        ipv4_address: 172.30.55.3
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    profiles: [quick-tunnel]
+    restart: "no"
+    command: >-
+      tunnel --no-autoupdate --url http://172.30.55.3:80
+      ${TUNNEL_ALLOWED_MAIL:+--allowed-mail=${TUNNEL_ALLOWED_MAIL}}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      tunnel_origin:
+        ipv4_address: 172.30.55.2
+      tunnel_egress:
+        gw_priority: 1
+
+networks:
+  tunnel_origin:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.55.0/29
+  tunnel_egress: {}

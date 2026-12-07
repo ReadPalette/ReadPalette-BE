@@ -1,0 +1,45 @@
+{
+	servers {
+		trusted_proxies static 172.30.55.2/32
+		trusted_proxies_strict
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+(edge_headers) {
+	header_up X-Forwarded-For {client_ip}
+	header_up X-Forwarded-Proto https
+	header_up X-Forwarded-Host {host}
+	header_up -CF-Connecting-IP
+	header_up -Forwarded
+	header_up -X-Real-IP
+}
+
+http:// {
+	bind 172.30.55.3
+	route {
+		@untrusted not remote_ip 172.30.55.2/32
+		respond @untrusted 403
+
+		@wrong_host not header Host {$TUNNEL_HOST:inactive.invalid}
+		respond @wrong_host 421
+
+		@non_https not header X-Forwarded-Proto https
+		respond @non_https 403
+
+		# Caddy falls back to the peer address if no valid client IP was found.
+		@missing_client client_ip 172.30.55.2/32
+		respond @missing_client 403
+
+		@private path /docs /docs/* /redoc /redoc/* /openapi.json /openapi.json/* /health/db /health/db/*
+		respond @private 404
+
+		@api path /api/v1 /api/v1/* /health
+		reverse_proxy @api api:8000 {
+			import edge_headers
+		}
+		reverse_proxy fe:3000 {
+			import edge_headers
+		}
+	}
+}

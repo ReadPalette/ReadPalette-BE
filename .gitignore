@@ -237,3 +237,4 @@ poetry.toml
 !.env.example
 
 !.env.production.example
+!.env.tunnel.example
