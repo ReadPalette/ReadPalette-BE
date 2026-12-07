@@ -37,7 +37,21 @@ TUNNEL_HOST=inactive.invalid dc_tunnel up -d --wait --no-build api fe caddy
 dc_tunnel --profile quick-tunnel pull cloudflared
 ```
 
-같은 프로젝트의 `mysql_data`와 `limiter_state`를 계속 사용한다. 마이그레이션 실행은 이번 전환에 필요 없다. 터널 설정은 YES24 키를 비우고 실제 호출과 캐시를 끈다. 일 18,000회, 초 8회, 분 480회, 동시 4개 설정과 상태 파일 및 단일 워커는 유지한다. YES24 실제 호출 활성화는 별도 승인 후 운영 절차로 진행한다.
+같은 프로젝트의 `mysql_data`와 `limiter_state`를 계속 사용한다. 마이그레이션 실행은 이번 전환에 필요 없다. 터널에서는 YES24 실제 호출과 캐시가 기본적으로 꺼져 있다. 일 18,000회, 초 8회, 분 480회, 동시 4개 설정과 상태 파일 및 단일 워커는 유지한다.
+
+## YES24 실제 호출 활성화 및 비활성화
+
+사용자가 실제 호출을 승인한 뒤 로컬 `.env.production`에 `YES24_API_KEY`를 설정하고, `.env.tunnel`의 `TUNNEL_YES24_LIVE_ENABLED`를 `true`로 바꾼다. `.env.production`의 `YES24_LIVE_ENABLED`는 OCI 구성에 적용되며 터널의 활성화 여부는 `TUNNEL_YES24_LIVE_ENABLED`로 결정된다. 메타데이터 캐시는 기본값 `0`으로 두고, 필요한 경우에만 `.env.tunnel`의 `TUNNEL_YES24_METADATA_CACHE_TTL_SECONDS`를 허용한 초 단위 TTL로 설정한다. 두 터널 변수를 셸에 `export`한 적이 있다면 먼저 `unset TUNNEL_YES24_LIVE_ENABLED TUNNEL_YES24_METADATA_CACHE_TTL_SECONDS`를 실행해 `.env.tunnel`의 값이 적용되도록 한다.
+
+아래 명령으로 API만 재생성하고 실제 YES24 요청 없이 LIVE 및 캐시 설정을 확인한다. LIVE를 켰을 때 키가 비어 있으면 API가 시작에 실패한다. 구성 검증에는 비밀값을 출력하지 않는 `config --quiet`를 사용한다.
+
+```sh
+dc_tunnel config --quiet &&
+  dc_tunnel up -d --no-deps --wait --no-build api &&
+  dc_tunnel exec -T api python -c 'from app.core.config import get_settings; cfg = get_settings(); print(f"YES24 LIVE={cfg.YES24_LIVE_ENABLED}, cache TTL={cfg.YES24_METADATA_CACHE_TTL_SECONDS}s")'
+```
+
+실제 호출을 다시 끄려면 `.env.tunnel`의 `TUNNEL_YES24_LIVE_ENABLED=false`와 `TUNNEL_YES24_METADATA_CACHE_TTL_SECONDS=0`을 설정한 뒤 같은 명령을 실행한다. 결과가 `YES24 LIVE=False, cache TTL=0s`인지 확인한다. API 재생성 후에도 `limiter_state`의 누적 상태를 계속 사용한다. 호출 예산을 지키려면 같은 YES24 키로 다른 실행 환경에서 동시에 실제 호출을 보내지 않는다.
 
 ## Quick Tunnel 개통 및 Host 적용
 
@@ -59,13 +73,13 @@ printf '%s\n' "$quick_host" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*\.trycloudflare\.
 
 ## 외부 접속 검증
 
-Mac과 다른 네트워크의 브라우저에서 발급 주소를 연다. 이메일 인증을 켰다면 미허용 이메일의 접근이 차단되고, 허용 이메일은 PIN 입력 후 접속되는지 확인한다. 개발자 도구에서 `/`·정적 파일·`/health`의 200, 페이지의 같은 출처 `/api/v1/*` 요청, 미인증 `/api/v1/users/me`의 401을 확인한다. `/docs`, `/redoc`, `/openapi.json`, `/health/db`는 404여야 한다. 외부 HTTP에서 서비스 응답을 받을 수 없어야 한다. YES24 상품 조회는 꺼져 있으므로 성공한 도서 조회를 배포 확인 조건으로 사용하지 않는다.
+Mac과 다른 네트워크의 브라우저에서 발급 주소를 연다. 이메일 인증을 켰다면 미허용 이메일의 접근이 차단되고, 허용 이메일은 PIN 입력 후 접속되는지 확인한다. 개발자 도구에서 `/`·정적 파일·`/health`의 200, 페이지의 같은 출처 `/api/v1/*` 요청, 미인증 `/api/v1/users/me`의 401을 확인한다. `/docs`, `/redoc`, `/openapi.json`, `/health/db`는 404여야 한다. 외부 HTTP에서 서비스 응답을 받을 수 없어야 한다. 이 검증에는 YES24 상품 조회가 필요 없다.
 
 이메일 인증을 끈 경우 외부 네트워크에서 다음 상태를 확인할 수 있다.
 
 ```sh
-for path in / /health /api/v1/users/me /docs /redoc /openapi.json /health/db; do
-  curl -sS -o /dev/null -w "%{http_code} $path\n" "https://$quick_host$path"
+for endpoint in / /health /api/v1/users/me /docs /redoc /openapi.json /health/db; do
+  curl -sS -o /dev/null -w "%{http_code} $endpoint\n" "https://$quick_host$endpoint"
 done
 ```
 
